@@ -1,0 +1,153 @@
+/**
+ * Progressive Engineering Challenges (Mode 1: RC Beams — BS 8110-1:1997)
+ * Each level starts with an instructive initial state (often with realistic defects
+ * so the player learns by inspecting cracks and fixing the BS 8110 violation).
+ */
+
+export const BEAM_LEVELS = [
+  {
+    id: 'level-1',
+    badge: 'التحدي 1',
+    title: 'كمرة غرفة سكنية',
+    subtitle: 'تصميم بسيط الارتكاز — اختبر الانحناء والترخيم',
+    brief: 'صمم كمرة بسيطة الارتكاز ببحر 5.0 m لحمل ميت Gk = 14 kN/m وحمل حي Qk = 10 kN/m في بيئة خفيفة (Mild). النموذج الحالي يعاني نقصاً في تسليح الشد — اضغط "فحص التصميم" لرؤية الشروخ!',
+    locked: ['supportType', 'span', 'gk', 'qk', 'exposure'],
+    initial: {
+      supportType: 'simple',
+      span: 5.0,
+      b: 250,
+      h: 450,
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 30,
+      fy: 460,
+      fyv: 250,
+      gk: 14,
+      qk: 10,
+      includeSelfWeight: true,
+      tensionCount: 2,
+      tensionDia: 12,
+      compCount: 2,
+      compDia: 10,
+      linkDia: 8,
+      linkLegs: 2,
+      linkSpacing: 250
+    }
+  },
+  {
+    id: 'level-2',
+    badge: 'التحدي 2',
+    title: 'كابولي شرفة معلّقة',
+    subtitle: 'عزم سالب + فحص الترخيم الحرج (L/d = 7)',
+    brief: 'صمم كمرة كابولية ببحر 2.6 m في بيئة متوسطة (Moderate). انتبه: في الكابولي يقع حديد الشد الرئيسي في الأعلى عند الركيزة الثابتة، ونسبة L/d الأساسية هي 7 فقط!',
+    locked: ['supportType', 'span', 'gk', 'qk', 'exposure'],
+    initial: {
+      supportType: 'cantilever',
+      span: 2.6,
+      b: 250,
+      h: 350,
+      cover: 25,
+      exposure: 'Moderate',
+      fcu: 30,
+      fy: 460,
+      fyv: 250,
+      gk: 12,
+      qk: 8,
+      includeSelfWeight: true,
+      tensionCount: 3,
+      tensionDia: 16,
+      compCount: 2,
+      compDia: 12,
+      linkDia: 8,
+      linkLegs: 2,
+      linkSpacing: 250
+    }
+  },
+  {
+    id: 'level-3',
+    badge: 'التحدي 3',
+    title: 'جسر أحمال ثقيلة (تسليح مزدوج وقص)',
+    subtitle: "تجاوز K' = 0.156 وشروخ قص مائلة",
+    brief: 'كمرة بحر 6.0 m تحمل أحمالاً ثقيلة (Gk = 34 kN/m، Qk = 26 kN/m). ستلاحظ ظهور حاجة لتسليح الضغط As\' أو زيادة العمق وتكثيف الكانات لمقاومة القص المائل!',
+    locked: ['supportType', 'span', 'gk', 'qk', 'exposure'],
+    initial: {
+      supportType: 'simple',
+      span: 6.0,
+      b: 250,
+      h: 450,
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 30,
+      fy: 460,
+      fyv: 250,
+      gk: 34,
+      qk: 26,
+      includeSelfWeight: true,
+      tensionCount: 4,
+      tensionDia: 20,
+      compCount: 2,
+      compDia: 12,
+      linkDia: 8,
+      linkLegs: 2,
+      linkSpacing: 320
+    }
+  },
+  {
+    id: 'level-4',
+    badge: 'التحدي 4',
+    title: 'كمرة مستمرة ساحلية (Severe)',
+    subtitle: 'عزوم سالبة عند المساند ومتانة Table 3.3',
+    brief: 'كمرة مستمرة في منطقة ساحلية شديدة التعرض (Severe) ببحر 6.5 m. يجب استيفاء متطلبات الغطاء الخرساني ودرجة الخرسانة (Table 3.3) إضافة لمقاومة العزم السالب فوق المساند.',
+    locked: ['supportType', 'span', 'gk', 'qk', 'exposure'],
+    initial: {
+      supportType: 'continuous',
+      span: 6.5,
+      b: 300,
+      h: 500,
+      cover: 25,
+      exposure: 'Severe',
+      fcu: 30,
+      fy: 460,
+      fyv: 460,
+      gk: 22,
+      qk: 16,
+      includeSelfWeight: true,
+      tensionCount: 3,
+      tensionDia: 16,
+      compCount: 2,
+      compDia: 12,
+      linkDia: 8,
+      linkLegs: 2,
+      linkSpacing: 220
+    }
+  },
+  {
+    id: 'sandbox',
+    badge: 'حر',
+    title: 'التصميم الحر (Sandbox)',
+    subtitle: 'تحكم كامل بجميع مدخلات BS 8110-1:1997',
+    brief: 'عدّل جميع الأبعاد، المواد، المساند، الأحمال، والتسليح بحرية تامة، وشاهد الاستجابة ثلاثية الأبعاد ومخططات BMD و SFD لحظياً.',
+    locked: [],
+    initial: {
+      supportType: 'simple',
+      span: 5.5,
+      b: 300,
+      h: 500,
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 30,
+      fy: 460,
+      fyv: 250,
+      gk: 16,
+      qk: 12,
+      includeSelfWeight: true,
+      tensionCount: 4,
+      tensionDia: 20,
+      compCount: 2,
+      compDia: 12,
+      linkDia: 10,
+      linkLegs: 2,
+      linkSpacing: 175
+    }
+  }
+];
