@@ -151,3 +151,229 @@ export const BEAM_LEVELS = [
     }
   }
 ];
+
+export const SOLID_SLAB_PRESETS = [
+  {
+    id: 'slab-restrained',
+    badge: 'ثنائية مقيدة',
+    title: 'بلاطة حافتان غير مستمرتين (Table 3.14)',
+    subtitle: 'اختبر حديد اللي بالزوايا (Torsion Mats)',
+    brief: 'بلاطة 4.0×5.0 m بحافتين متجاورتين غير مستمرتين. جرّب تعطيل حديد اللي (Torsion) أو تقليل السمك لرؤية شروخ الزوايا المائلة والترخيم!',
+    initial: {
+      lx: 4.0,
+      ly: 5.0,
+      edgeCondition: 'two_adj_disc',
+      h: 150,
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 30,
+      fy: 460,
+      gk: 2.0,
+      qk: 3.0,
+      shortDia: 10,
+      shortSpacing: 175,
+      longDia: 10,
+      longSpacing: 200,
+      topDia: 10,
+      topSpacing: 200,
+      torsionProvided: false
+    }
+  },
+  {
+    id: 'slab-simple',
+    badge: 'بسيطة 3.13',
+    title: 'بلاطة بسيطة الارتكاز (Table 3.13)',
+    subtitle: 'بدون تقييد للزوايا',
+    brief: 'بلاطة بسيطة 4.2×4.8 m وفق Table 3.13. قارن عزوم msx و msy واستخدم فحص الترخيم على البحر القصير lx.',
+    initial: {
+      lx: 4.2,
+      ly: 4.8,
+      edgeCondition: 'simple',
+      h: 175,
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 30,
+      fy: 460,
+      gk: 2.0,
+      qk: 3.0,
+      shortDia: 12,
+      shortSpacing: 150,
+      longDia: 10,
+      longSpacing: 175,
+      topDia: 10,
+      topSpacing: 250,
+      torsionProvided: false
+    }
+  },
+  {
+    id: 'slab-oneway',
+    badge: 'اتجاه واحد',
+    title: 'بلاطة اتجاه واحد (Table 3.12)',
+    subtitle: 'ly / lx > 2.0',
+    brief: 'بلاطة مستطيلة 2.8×6.5 m (ly/lx = 2.32 > 2.0) فتتحول تلقائياً إلى One-Way وفق Table 3.12.',
+    initial: {
+      lx: 2.8,
+      ly: 6.5,
+      edgeCondition: 'simple',
+      h: 150,
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 30,
+      fy: 460,
+      gk: 2.0,
+      qk: 3.0,
+      shortDia: 10,
+      shortSpacing: 150,
+      longDia: 8,
+      longSpacing: 250,
+      topDia: 8,
+      topSpacing: 250,
+      torsionProvided: false
+    }
+  }
+];
+
+export const FLAT_SLAB_PRESETS = [
+  {
+    id: 'flat-punch-fail',
+    badge: 'اختراق قص',
+    title: 'بلاطة مسطحة — عمود داخلي (Internal)',
+    subtitle: 'محيط 1.5d — فحص اختراق العمود',
+    brief: 'باكية 6.5×6.5 m بسمك 200 mm وعمود داخلي 350×350 mm بدون كانات قص ثاقب. اضغط "فحص التصميم" لمشاهدة اختراق العمود للبلاطة!',
+    initial: {
+      lx: 6.5,
+      ly: 6.5,
+      h: 200,
+      cx: 350,
+      cy: 350,
+      columnLocation: 'internal',
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 35,
+      fy: 460,
+      fyv: 250,
+      gk: 2.5,
+      qk: 4.5,
+      colStripDia: 16,
+      colStripSpacing: 150,
+      midStripDia: 12,
+      midStripSpacing: 200,
+      hasPunchingLinks: false,
+      punchLinkDia: 10,
+      punchLinkCountPerRim: 12
+    }
+  },
+  {
+    id: 'flat-edge',
+    badge: 'عمود طرفي',
+    title: 'عمود طرفي (Edge — Veff = 1.4Vt)',
+    subtitle: 'محيط حرج على 3 جهات',
+    brief: 'عمود طرفي على حافة البلاطة بمعامل زيادة عزم β = 1.40 وفق Cl. 3.7.6.2 وسمك 225 mm مع كانات قص ثاقب.',
+    initial: {
+      lx: 6.0,
+      ly: 6.0,
+      h: 225,
+      cx: 400,
+      cy: 400,
+      columnLocation: 'edge',
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 35,
+      fy: 460,
+      fyv: 460,
+      gk: 2.5,
+      qk: 4.0,
+      colStripDia: 16,
+      colStripSpacing: 150,
+      midStripDia: 12,
+      midStripSpacing: 200,
+      hasPunchingLinks: true,
+      punchLinkDia: 10,
+      punchLinkCountPerRim: 12
+    }
+  },
+  {
+    id: 'flat-corner',
+    badge: 'عمود ركني',
+    title: 'عمود ركني (Corner — Veff = 1.25Vt)',
+    subtitle: 'محيط حرج على جهتين',
+    brief: 'عمود ركني بمعامل زيادة عزم β = 1.25. لاحظ تقلص المحيط الحرج 1.5d إلى جهتين فقط.',
+    initial: {
+      lx: 6.0,
+      ly: 6.0,
+      h: 225,
+      cx: 350,
+      cy: 350,
+      columnLocation: 'corner',
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 35,
+      fy: 460,
+      fyv: 460,
+      gk: 2.0,
+      qk: 4.0,
+      colStripDia: 16,
+      colStripSpacing: 175,
+      midStripDia: 12,
+      midStripSpacing: 200,
+      hasPunchingLinks: true,
+      punchLinkDia: 10,
+      punchLinkCountPerRim: 8
+    }
+  }
+];
+
+export const STAIR_PRESETS = [
+  {
+    id: 'stair-standard',
+    badge: 'درج قياسي',
+    title: 'قلبة درج وبسطة (Section 3.10)',
+    subtitle: 'فحص الراحة 2R+G وتداخل الحديد',
+    brief: 'درج سكني بقائمة R = 165 mm ونائمة G = 280 mm (2R+G = 610 mm ✓). شاهد الوزن الذاتي على المائل وتداخل الحديد عند التقاء القلبة بالبسطة.',
+    initial: {
+      riser: 165,
+      going: 280,
+      waist: 175,
+      flightLength: 2.8,
+      landingLength: 1.4,
+      width: 1.2,
+      supportType: 'simple',
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 30,
+      fy: 460,
+      gkFinish: 1.5,
+      qk: 3.0,
+      mainDia: 12,
+      mainSpacing: 150,
+      secDia: 10,
+      secSpacing: 250
+    }
+  },
+  {
+    id: 'stair-unsafe',
+    badge: 'تحدي درج',
+    title: 'درج حاد وضعيف السمك',
+    subtitle: 'مخالفة 2R+G وفشل انحناء وترخيم',
+    brief: 'هذا الدرج يعاني من انحدار حاد مخالف لشرط الراحة (2R+G > 700mm) وسمك مائل قليل — عدّل الأبعاد والتسليح لجعل الدرج آمناً ومريحاً!',
+    initial: {
+      riser: 220,
+      going: 270,
+      waist: 120,
+      flightLength: 3.4,
+      landingLength: 1.6,
+      width: 1.2,
+      supportType: 'simple',
+      cover: 25,
+      exposure: 'Mild',
+      fcu: 30,
+      fy: 460,
+      gkFinish: 1.5,
+      qk: 4.0,
+      mainDia: 10,
+      mainSpacing: 225,
+      secDia: 8,
+      secSpacing: 300
+    }
+  }
+];

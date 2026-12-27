@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createLabTextures } from './Textures.js';
 import { buildBeamAssembly, disposeObject3D } from './BeamGeometryBuilder.js';
+import { buildSolidSlabAssembly } from './SolidSlabBuilder.js';
+import { buildFlatSlabAssembly } from './FlatSlabBuilder.js';
+import { buildStaircaseAssembly } from './StaircaseBuilder.js';
 import { CrackSystem } from './CrackSystem.js';
 
 export class BeamScene {
@@ -82,6 +85,7 @@ export class BeamScene {
     this.beamPivot.add(this.crackSystem.group);
 
     this.assembly = null;
+    this.mode = 'beam';
     this.currentResult = null;
     this.opacity = 0.28;
     this.testState = 'idle'; // 'idle' | 'testing' | 'pass' | 'fail'
@@ -134,6 +138,9 @@ export class BeamScene {
     this.beamPivot.traverse((o) => {
       if (o.isMesh && o.userData?.selectable) targets.push(o);
     });
+    this.supportsHolder.traverse((o) => {
+      if (o.isMesh && o.userData?.selectable) targets.push(o);
+    });
     const hits = this.raycaster.intersectObjects(targets, false);
     if (hits.length > 0) {
       // Prefer cracks / rebar / links over translucent concrete shell when clicking through it
@@ -154,7 +161,13 @@ export class BeamScene {
     }
   }
 
-  updateBeam(result, { keepTestState = false, frameCamera = false } = {}) {
+  updateBeam(result, options = {}) {
+    return this.updateModel(result?.mode || this.mode || 'beam', result, options);
+  }
+
+  updateModel(mode, result, { keepTestState = false, frameCamera = false } = {}) {
+    const m = mode || 'beam';
+    this.mode = m;
     this.currentResult = result;
     if (!keepTestState) {
       this.testState = 'idle';
@@ -165,17 +178,24 @@ export class BeamScene {
       this.beamPivot.position.set(0, 0, 0);
     }
 
-    // Dispose old beam meshes cleanly
+    // Dispose old meshes cleanly across mode switches
     if (this.assembly?.beamGroup) {
       this.beamPivot.remove(this.assembly.beamGroup);
       disposeObject3D(this.assembly.beamGroup);
     }
     disposeObject3D(this.supportsHolder);
 
-    const built = buildBeamAssembly(result, this.textures, {
-      opacity: this.opacity,
-      testState: this.testState
-    });
+    const opts = { opacity: this.opacity, testState: this.testState };
+    let built;
+    if (m === 'solid_slab') {
+      built = buildSolidSlabAssembly(result, this.textures, opts);
+    } else if (m === 'flat_slab') {
+      built = buildFlatSlabAssembly(result, this.textures, opts);
+    } else if (m === 'staircase') {
+      built = buildStaircaseAssembly(result, this.textures, opts);
+    } else {
+      built = buildBeamAssembly(result, this.textures, opts);
+    }
     this.assembly = built;
     this.beamPivot.add(built.beamGroup);
     this.supportsHolder.add(built.supportsGroup);
@@ -183,22 +203,34 @@ export class BeamScene {
     // Seat floor at support plinth bottom
     this.floor.position.y = built.floorY;
 
-    // Fit directional light shadow camera tightly to current span
-    const halfSpan = Math.max(4.5, result.input.span * 0.78);
+    // Fit directional light shadow camera tightly to current model footprint
+    const spanMax = Math.max(
+      result.input?.span || 0,
+      result.input?.lx || 0,
+      result.input?.ly || 0,
+      result.geometry?.L_total || 0,
+      4.5
+    );
+    const halfSpan = Math.max(5.0, spanMax * 0.85);
     this.keyLight.shadow.camera.left = -halfSpan;
     this.keyLight.shadow.camera.right = halfSpan;
     this.keyLight.shadow.camera.top = halfSpan;
     this.keyLight.shadow.camera.bottom = -halfSpan;
     this.keyLight.shadow.camera.near = 1;
-    this.keyLight.shadow.camera.far = 26;
+    this.keyLight.shadow.camera.far = 30;
     this.keyLight.shadow.camera.updateProjectionMatrix();
 
-    if (this.testState === 'fail') {
-      this.crackSystem.build(result);
-      this.crackSystem.update(0, true);
-      this._buildDeflectionCurve(result, 1);
-    } else if (this.testState === 'pass') {
-      this._buildDeflectionCurve(result, 0.35);
+    if (m === 'beam') {
+      if (this.testState === 'fail') {
+        this.crackSystem.build(result);
+        this.crackSystem.update(0, true);
+        this._buildDeflectionCurve(result, 1);
+      } else if (this.testState === 'pass') {
+        this._buildDeflectionCurve(result, 0.35);
+      }
+    } else {
+      this.crackSystem.clear();
+      this._clearDeflectionCurve();
     }
 
     if (frameCamera) {
@@ -207,6 +239,7 @@ export class BeamScene {
   }
 
   runInspectionAnimation(result, { onComplete } = {}) {
+    const m = result?.mode || this.mode || 'beam';
     this.currentResult = result;
     this.testState = 'testing';
     this.testElapsed = 0;
@@ -214,20 +247,23 @@ export class BeamScene {
     this._clearDeflectionCurve();
     this.onTestComplete = onComplete || null;
 
-    // Rebuild with idle color during load ramp-up
-    this.updateBeam(result, { keepTestState: true, frameCamera: false });
+    // Rebuild with idle visual state during load ramp-up
+    this.updateModel(m, result, { keepTestState: true, frameCamera: false });
   }
 
   applyFinalInspection(result) {
+    const m = result?.mode || this.mode || 'beam';
     this.currentResult = result;
     this.testState = result.allPassed ? 'pass' : 'fail';
-    this.updateBeam(result, { keepTestState: true, frameCamera: false });
+    this.updateModel(m, result, { keepTestState: true, frameCamera: false });
     if (!result.allPassed) {
-      this.crackSystem.build(result);
+      if (m === 'beam') {
+        this.crackSystem.build(result);
+        this._buildDeflectionCurve(result, 1.0);
+      }
       this.shakeTime = 0.32;
       this.shakeOrigin.copy(this.camera.position);
-      this._buildDeflectionCurve(result, 1.0);
-    } else {
+    } else if (m === 'beam') {
       this._buildDeflectionCurve(result, 0.35);
     }
   }
@@ -287,27 +323,77 @@ export class BeamScene {
 
   setView(mode = '3d', instant = false) {
     this.activeView = mode;
-    const L = this.currentResult?.input?.span ?? 5.0;
-    const hM = (this.currentResult?.input?.h ?? 450) / 1000;
     const aspect = Math.max(0.38, this.camera.aspect || 1);
     const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
     const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
-
-    // Ensure full beam width (L + support margins) fits inside horizontal FOV on both mobile portrait and desktop
-    const requiredHalfW = L * 0.5 + (this.currentResult?.input?.supportType === 'cantilever' ? 0.75 : 0.65);
-    const fitDist = requiredHalfW / Math.tan(hFovRad / 2);
-    const dist = Math.max(4.6, fitDist * 1.12);
-    const target = new THREE.Vector3(0, hM * 0.42, 0);
+    const minTan = Math.min(Math.tan(vFovRad / 2), Math.tan(hFovRad / 2));
 
     let pos;
-    if (mode === 'side') {
-      pos = new THREE.Vector3(0, hM * 0.52, Math.max(5.0, fitDist * 1.08));
-    } else if (mode === 'section') {
-      pos = new THREE.Vector3(L * 0.5 + 1.45, hM * 0.55, 0.35);
-      target.set(L * 0.5 - 0.1, hM * 0.5, 0);
+    let target;
+
+    if (this.mode === 'solid_slab' || this.mode === 'flat_slab') {
+      const lx = this.currentResult?.input?.lx ?? 5.0;
+      const ly = this.currentResult?.input?.ly ?? 5.0;
+      const maxDim = Math.max(lx, ly);
+      const radius = Math.hypot(lx * 0.5, ly * 0.5) + 0.55;
+      const fitDist = radius / Math.max(0.24, minTan);
+      const dist = Math.max(5.8, fitDist * (aspect < 0.75 ? 1.05 : 0.92));
+      target = this.assembly?.targetCenter
+        ? this.assembly.targetCenter.clone()
+        : new THREE.Vector3(0, this.mode === 'flat_slab' ? -0.15 : 0.1, 0);
+
+      if (mode === 'side') {
+        pos = new THREE.Vector3(0, target.y + dist * 0.14, Math.max(6.2, maxDim * 1.15 / Math.tan(hFovRad / 2) * 0.72));
+      } else if (mode === 'section') {
+        // Plan (top-down) view for slabs!
+        pos = new THREE.Vector3(0, Math.max(6.5, (radius / minTan) * 0.96), 0.25);
+        target.set(0, 0.08, 0);
+      } else if (this.mode === 'flat_slab') {
+        // Slightly lower 3/4 iso so column + 1.5d cone + punch-through read dramatically
+        pos = new THREE.Vector3(dist * 0.52, target.y + dist * 0.42, dist * 0.74);
+      } else {
+        // Solid slab high 3/4 iso showing top mesh & torsion corners clearly
+        pos = new THREE.Vector3(dist * 0.5, dist * 0.62, dist * 0.68);
+      }
+      this.controls.maxDistance = Math.max(28, dist * 2.2);
+    } else if (this.mode === 'staircase') {
+      const Lt = this.currentResult?.geometry?.L_total ?? 4.2;
+      const rise = this.currentResult?.geometry?.totalRiseM ?? 2.0;
+      const halfW = Lt * 0.5 + 0.75;
+      const halfH = rise * 0.5 + 0.95;
+      const fitH = halfW / Math.tan(hFovRad / 2);
+      const fitV = halfH / Math.tan(vFovRad / 2);
+      const dist = Math.max(5.8, Math.max(fitH, fitV) * 1.12);
+      target = this.assembly?.targetCenter
+        ? this.assembly.targetCenter.clone()
+        : new THREE.Vector3(0, rise * 0.45, 0);
+
+      if (mode === 'side') {
+        pos = new THREE.Vector3(0, target.y + 0.08, dist * 1.05);
+      } else if (mode === 'section') {
+        pos = new THREE.Vector3(dist * 0.48, target.y + dist * 0.82, dist * 0.52);
+      } else {
+        pos = new THREE.Vector3(dist * 0.34, target.y + dist * 0.24, dist * 0.92);
+      }
+      this.controls.maxDistance = Math.max(28, dist * 2.2);
     } else {
-      // 3D hero three-quarter angle
-      pos = new THREE.Vector3(dist * 0.52, Math.max(1.7, dist * 0.32), dist * 0.88);
+      // Phase 1 RC Beam framing
+      const L = this.currentResult?.input?.span ?? 5.0;
+      const hM = (this.currentResult?.input?.h ?? 450) / 1000;
+      const requiredHalfW = L * 0.5 + (this.currentResult?.input?.supportType === 'cantilever' ? 0.75 : 0.65);
+      const fitDist = requiredHalfW / Math.tan(hFovRad / 2);
+      const dist = Math.max(4.6, fitDist * 1.12);
+      target = new THREE.Vector3(0, hM * 0.42, 0);
+
+      if (mode === 'side') {
+        pos = new THREE.Vector3(0, hM * 0.52, Math.max(5.0, fitDist * 1.08));
+      } else if (mode === 'section') {
+        pos = new THREE.Vector3(L * 0.5 + 1.45, hM * 0.55, 0.35);
+        target.set(L * 0.5 - 0.1, hM * 0.5, 0);
+      } else {
+        pos = new THREE.Vector3(dist * 0.52, Math.max(1.7, dist * 0.32), dist * 0.88);
+      }
+      this.controls.maxDistance = 26;
     }
 
     if (instant) {
@@ -329,7 +415,7 @@ export class BeamScene {
     const h = Math.max(1, parent.clientHeight);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    // Slight responsive FOV tweak for narrow portrait phones so beam fits cleanly
+    // Slight responsive FOV tweak for narrow portrait phones so model fits cleanly
     this.camera.fov = w < h ? 52 : 42;
     this.camera.updateProjectionMatrix();
     if (this.currentResult) {
@@ -347,7 +433,7 @@ export class BeamScene {
       this.testElapsed += dt;
       const t = Math.min(1, this.testElapsed / 0.65);
       if (this.assembly?.loadArrowsGroup) {
-        const press = Math.sin(t * Math.PI) * 0.1;
+        const press = Math.sin(t * Math.PI) * 0.12;
         this.assembly.loadArrowsGroup.position.y = -press;
       }
       if (t >= 1) {
@@ -360,10 +446,9 @@ export class BeamScene {
     }
 
     // Subtle deflection tilt animation for cantilever on fail/pass
-    if (this.currentResult?.input?.supportType === 'cantilever' && (this.testState === 'fail' || this.testState === 'pass')) {
+    if (this.mode === 'beam' && this.currentResult?.input?.supportType === 'cantilever' && (this.testState === 'fail' || this.testState === 'pass')) {
       const targetAngle = this.testState === 'fail' ? -0.045 : -0.009;
       const L = this.currentResult.input.span;
-      // Rotate around left wall pivot (-L/2, 0, 0)
       const cur = this.beamPivot.rotation.z;
       const next = cur + (targetAngle - cur) * (1 - Math.exp(-5 * dt));
       this.beamPivot.rotation.z = next;
@@ -378,12 +463,13 @@ export class BeamScene {
       this.beamPivot.position.multiplyScalar(1 - f);
     }
 
-    // Crack growth & pulse
-    this.crackSystem.update(dt);
-
-    // Subtle idle breathing bob on load arrows
-    if (this.assembly?.loadArrowsGroup && this.testState === 'idle') {
-      this.assembly.loadArrowsGroup.position.y = Math.sin(now * 0.0028) * 0.016;
+    if (this.mode === 'beam') {
+      this.crackSystem.update(dt);
+      if (this.assembly?.loadArrowsGroup && this.testState === 'idle') {
+        this.assembly.loadArrowsGroup.position.y = Math.sin(now * 0.0028) * 0.016;
+      }
+    } else if (this.assembly?.animate) {
+      this.assembly.animate(dt, now, this.testState);
     }
 
     // Camera transition

@@ -156,3 +156,172 @@ export function renderCrossSectionSvg(result) {
     <text x="${W / 2}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="middle">${inp.tensionCount}Ø${inp.tensionDia} ${isCant ? '(Top)' : '(Bot)'}  |  ${inp.compCount}Ø${inp.compDia} ${isCant ? '(Bot)' : '(Top)'}</text>
   </svg>`;
 }
+
+/**
+ * Solid Slab Plan SVG (Table 3.12 / 3.13 / 3.14):
+ * Shows lx x ly, continuous (solid cyan) vs discontinuous (dashed amber) edges,
+ * corner torsion mats (lx/5) when applicable, and msx/msy design moments.
+ */
+export function renderSolidSlabPlanSvg(result) {
+  const W = 460;
+  const H = 224;
+  const inp = result.input;
+  const maxW = 300;
+  const maxH = 148;
+  const scale = Math.min(maxW / inp.lx, maxH / inp.ly);
+  const pw = Math.max(132, inp.lx * scale);
+  const ph = inp.ly * scale;
+  const x0 = (W - pw) / 2;
+  const y0 = (H - ph) / 2 - 4;
+  const d = result.discEdges;
+
+  const edgeLine = (x1, y1, x2, y2, isDisc) =>
+    `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${isDisc ? '#f59e0b' : '#38bdf8'}" stroke-width="${isDisc ? '2.2' : '4'}" ${isDisc ? 'stroke-dasharray="6 4"' : ''}/>`;
+
+  const matPx = Math.max(18, (result.torsionMatLengthM || inp.lx / 5) * scale);
+  const cornerRects = [];
+  if (result.needsTorsionCorners) {
+    const color = inp.torsionProvided ? '#e879f9' : '#ef4444';
+    const fill = inp.torsionProvided ? 'rgba(232,121,249,0.22)' : 'rgba(239,68,68,0.2)';
+    const cMap = {
+      TL: [x0, y0],
+      TR: [x0 + pw - matPx, y0],
+      BL: [x0, y0 + ph - matPx],
+      BR: [x0 + pw - matPx, y0 + ph - matPx]
+    };
+    for (const c of result.corners) {
+      if (c.dCount < 1) continue;
+      const [cx, cy] = cMap[c.id];
+      cornerRects.push(
+        `<rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${matPx.toFixed(1)}" height="${matPx.toFixed(1)}" fill="${fill}" stroke="${color}" stroke-width="1.3" stroke-dasharray="${inp.torsionProvided ? 'none' : '3 2'}"/>`
+      );
+    }
+  }
+
+  return `
+  <svg viewBox="0 0 ${W} ${H}" class="diagram-svg" dir="ltr" role="img" aria-label="Solid Slab Plan">
+    <rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" fill="rgba(30,41,59,0.52)"/>
+    ${cornerRects.join('')}
+    ${edgeLine(x0, y0, x0 + pw, y0, d.top)}
+    ${edgeLine(x0, y0 + ph, x0 + pw, y0 + ph, d.bottom)}
+    ${edgeLine(x0, y0, x0, y0 + ph, d.left)}
+    ${edgeLine(x0 + pw, y0, x0 + pw, y0 + ph, d.right)}
+    <line x1="${(x0 + 14).toFixed(1)}" y1="${(y0 + ph / 2).toFixed(1)}" x2="${(x0 + pw - 14).toFixed(1)}" y2="${(y0 + ph / 2).toFixed(1)}" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="${W / 2}" y="${(y0 + ph / 2 - 7).toFixed(1)}" fill="#fde68a" font-size="9.5" font-weight="700" text-anchor="middle">msx = ${result.moments.msxPos.toFixed(1)} kN·m/m</text>
+    ${!result.isOneWay ? `<text x="${W / 2}" y="${(y0 + ph / 2 + 15).toFixed(1)}" fill="#7dd3fc" font-size="9.5" font-weight="700" text-anchor="middle">msy = ${result.moments.msyPos.toFixed(1)} kN·m/m</text>` : `<text x="${W / 2}" y="${(y0 + ph / 2 + 15).toFixed(1)}" fill="#94a3b8" font-size="9" text-anchor="middle">One-Way (${result.ratio.toFixed(2)})</text>`}
+    <text x="${W / 2}" y="${(y0 + ph + 18).toFixed(1)}" fill="#e2e8f0" font-size="11" font-weight="700" text-anchor="middle">lx = ${inp.lx.toFixed(1)} m</text>
+    <text x="${(x0 - 16).toFixed(1)}" y="${(y0 + ph / 2).toFixed(1)}" fill="#e2e8f0" font-size="11" font-weight="700" text-anchor="middle" transform="rotate(-90 ${(x0 - 16).toFixed(1)} ${(y0 + ph / 2).toFixed(1)})">ly = ${inp.ly.toFixed(1)} m</text>
+    <text x="${W / 2}" y="${H - 6}" fill="#94a3b8" font-size="9.5" text-anchor="middle">Solid Blue: Continuous Edge | Dashed Amber: Discontinuous | Corner Box: Torsion lx/5</text>
+  </svg>`;
+}
+
+/**
+ * Flat Slab Plan & Punching Shear Perimeter SVG (Section 3.7 / Table 3.18 / Cl. 3.7.7).
+ */
+export function renderFlatSlabPlanSvg(result) {
+  const W = 460;
+  const H = 228;
+  const inp = result.input;
+  const scale = Math.min(280 / inp.lx, 152 / inp.ly);
+  const pw = inp.lx * scale;
+  const ph = inp.ly * scale;
+  const x0 = (W - pw) / 2;
+  const y0 = (H - ph) / 2 - 4;
+  const cxPx = Math.max(12, (inp.cx / 1000) * scale);
+  const cyPx = Math.max(12, (inp.cy / 1000) * scale);
+  const offPx = 1.5 * (result.d / 1000) * scale;
+
+  let colX = x0 + pw / 2;
+  let colY = y0 + ph / 2;
+  let pMinX = colX - cxPx / 2 - offPx;
+  let pMaxX = colX + cxPx / 2 + offPx;
+  let pMinY = colY - cyPx / 2 - offPx;
+  let pMaxY = colY + cyPx / 2 + offPx;
+
+  if (inp.columnLocation === 'edge') {
+    colY = y0 + ph - cyPx / 2;
+    pMaxY = y0 + ph;
+  } else if (inp.columnLocation === 'corner') {
+    colX = x0 + pw - cxPx / 2;
+    colY = y0 + ph - cyPx / 2;
+    pMaxX = x0 + pw;
+    pMaxY = y0 + ph;
+  }
+  pMinX = Math.max(x0, pMinX);
+  pMaxX = Math.min(x0 + pw, pMaxX);
+  pMinY = Math.max(y0, pMinY);
+  pMaxY = Math.min(y0 + ph, pMaxY);
+
+  const stripH = ph * 0.5;
+  const stripY = Math.max(y0, Math.min(y0 + ph - stripH, colY - stripH / 2));
+  const pColor = result.punching.pass ? '#10b981' : '#ef4444';
+
+  return `
+  <svg viewBox="0 0 ${W} ${H}" class="diagram-svg" dir="ltr" role="img" aria-label="Flat Slab Punching Plan">
+    <rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" fill="rgba(56,189,248,0.08)" stroke="#64748b" stroke-width="1.5"/>
+    <!-- Column Strip highlight -->
+    <rect x="${x0.toFixed(1)}" y="${stripY.toFixed(1)}" width="${pw.toFixed(1)}" height="${stripH.toFixed(1)}" fill="rgba(245,158,11,0.14)" stroke="rgba(245,158,11,0.45)" stroke-dasharray="4 3"/>
+    <!-- 1.5d Critical Perimeter u1 -->
+    <rect x="${pMinX.toFixed(1)}" y="${pMinY.toFixed(1)}" width="${(pMaxX - pMinX).toFixed(1)}" height="${(pMaxY - pMinY).toFixed(1)}" fill="${result.punching.pass ? 'rgba(16,185,129,0.18)' : 'rgba(239,68,68,0.22)'}" stroke="${pColor}" stroke-width="2.2" stroke-dasharray="5 3"/>
+    <!-- Column -->
+    <rect x="${(colX - cxPx / 2).toFixed(1)}" y="${(colY - cyPx / 2).toFixed(1)}" width="${cxPx.toFixed(1)}" height="${cyPx.toFixed(1)}" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.5"/>
+    <!-- Crisp outside strip callouts (never overflow bay edges) -->
+    <text x="${(x0 - 10).toFixed(1)}" y="${(stripY + 18).toFixed(1)}" fill="#fbbf24" font-size="9.5" font-weight="700" text-anchor="end">Col. Strip</text>
+    <text x="${(x0 - 10).toFixed(1)}" y="${(stripY + 30).toFixed(1)}" fill="#fde68a" font-size="8.8" text-anchor="end">75%− / 55%+</text>
+    <text x="${(x0 + pw + 10).toFixed(1)}" y="${(y0 + 18).toFixed(1)}" fill="#7dd3fc" font-size="9.5" font-weight="700" text-anchor="start">Mid. Strip</text>
+    <text x="${(x0 + pw + 10).toFixed(1)}" y="${(y0 + 30).toFixed(1)}" fill="#bae6fd" font-size="8.8" text-anchor="start">25%− / 45%+</text>
+    <text x="${W / 2}" y="${(y0 - 9).toFixed(1)}" fill="${pColor}" font-size="10.5" font-weight="700" text-anchor="middle">u1 (1.5d) = ${result.punching.u1.toFixed(0)} mm  |  v1 = ${result.punching.v1.toFixed(2)} vs vc = ${result.punching.vc.toFixed(2)}</text>
+    <text x="${W / 2}" y="${(y0 + ph + 17).toFixed(1)}" fill="#e2e8f0" font-size="10.5" font-weight="700" text-anchor="middle">Bay: ${inp.lx.toFixed(1)}×${inp.ly.toFixed(1)} m  |  Col: ${inp.cx}×${inp.cy} mm (${inp.columnLocation})</text>
+    <text x="${W / 2}" y="${H - 5}" fill="#94a3b8" font-size="9.5" text-anchor="middle">Table 3.18 Apportionment  |  Veff = ${result.punching.Veff.toFixed(1)} kN (β = ${result.punching.betaMoment})</text>
+  </svg>`;
+}
+
+/**
+ * Staircase Side Profile & Scissor Detail Schematic SVG (Section 3.10).
+ */
+export function renderStairProfileSvg(result) {
+  const W = 460;
+  const H = 220;
+  const inp = result.input;
+  const g = result.geometry;
+  const Lt = g.L_total;
+  const rise = g.totalRiseM;
+  const scale = Math.min(340 / Lt, 124 / Math.max(0.8, rise));
+  const x0 = (W - Lt * scale) / 2;
+  const yBase = H - 40;
+  const fPx = inp.flightLength * scale;
+  const lPx = inp.landingLength * scale;
+  const rPx = rise * scale;
+  const wPx = Math.max(10, (inp.waist / 1000) * scale);
+  const wvPx = Math.max(12, g.waistVertM * scale);
+  const steps = Math.min(18, g.numSteps);
+  const sg = fPx / steps;
+  const sr = rPx / steps;
+
+  let path = `M ${x0.toFixed(1)},${(yBase + wvPx * 0.45).toFixed(1)} L ${x0.toFixed(1)},${yBase.toFixed(1)} `;
+  for (let i = 0; i < steps; i++) {
+    const sx = x0 + i * sg;
+    const sy = yBase - i * sr;
+    path += `L ${sx.toFixed(1)},${(sy - sr).toFixed(1)} L ${(sx + sg).toFixed(1)},${(sy - sr).toFixed(1)} `;
+  }
+  path += `L ${(x0 + fPx + lPx).toFixed(1)},${(yBase - rPx).toFixed(1)} `;
+  path += `L ${(x0 + fPx + lPx).toFixed(1)},${(yBase - rPx + wPx).toFixed(1)} `;
+  path += `L ${(x0 + fPx + wPx * 0.35).toFixed(1)},${(yBase - rPx + wPx).toFixed(1)} Z`;
+
+  return `
+  <svg viewBox="0 0 ${W} ${H}" class="diagram-svg" dir="ltr" role="img" aria-label="Staircase Section">
+    <path d="${path}" fill="rgba(148,163,184,0.2)" stroke="#cbd5e1" stroke-width="1.6"/>
+    <!-- Flight bottom main bar crossing up into top of landing (Scissor Detail) -->
+    <polyline points="${(x0 + 5).toFixed(1)},${(yBase + wvPx * 0.2).toFixed(1)} ${(x0 + fPx + 8).toFixed(1)},${(yBase - rPx + wPx * 0.4).toFixed(1)} ${(x0 + fPx + lPx * 0.72).toFixed(1)},${(yBase - rPx + 4).toFixed(1)}" fill="none" stroke="#f59e0b" stroke-width="2.2"/>
+    <!-- Landing bottom bar crossing back into top waist of flight -->
+    <polyline points="${(x0 + fPx + lPx - 5).toFixed(1)},${(yBase - rPx + wPx - 3).toFixed(1)} ${(x0 + fPx - 4).toFixed(1)},${(yBase - rPx + wPx - 3).toFixed(1)} ${(x0 + fPx - 48).toFixed(1)},${(yBase - rPx + 44).toFixed(1)}" fill="none" stroke="#e879f9" stroke-width="2.2"/>
+    <!-- Scissor highlight circle -->
+    <circle cx="${(x0 + fPx + 2).toFixed(1)}" cy="${(yBase - rPx + wPx * 0.55).toFixed(1)}" r="14" fill="none" stroke="#e879f9" stroke-width="1.3" stroke-dasharray="3 2"/>
+    <text x="${(x0 + fPx * 0.28).toFixed(1)}" y="${(yBase - rPx * 0.76 - 14).toFixed(1)}" fill="${result.comfort.pass ? '#6ee7b7' : '#fca5a5'}" font-size="10.5" font-weight="700" text-anchor="middle">2R+G = ${result.comfort.value.toFixed(0)} mm ${result.comfort.pass ? '✓' : '✗'}</text>
+    <text x="${(x0 + fPx + lPx * 0.5).toFixed(1)}" y="${(yBase - rPx - 20).toFixed(1)}" fill="#e879f9" font-size="9.5" font-weight="700" text-anchor="middle">Scissor Lap</text>
+    <text x="${(x0 + fPx * 0.5).toFixed(1)}" y="${H - 18}" fill="#e2e8f0" font-size="10" text-anchor="middle">Flight: ${inp.flightLength.toFixed(1)} m</text>
+    <text x="${(x0 + fPx + lPx * 0.5).toFixed(1)}" y="${H - 18}" fill="#e2e8f0" font-size="10" text-anchor="middle">Landing: ${inp.landingLength.toFixed(1)} m</text>
+    <text x="${W / 2}" y="${H - 5}" fill="#94a3b8" font-size="9.5" text-anchor="middle">R=${inp.riser}mm | G=${inp.going}mm | Waist=${inp.waist}mm | M=${result.analysis.M_design.toFixed(1)} kN·m/m | V=${result.analysis.V_max.toFixed(1)} kN/m</text>
+  </svg>`;
+}
+

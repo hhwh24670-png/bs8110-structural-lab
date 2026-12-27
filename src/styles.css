@@ -168,6 +168,47 @@ span.num {
   color: #bae6fd;
 }
 
+.mode-nav {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(9, 15, 28, 0.88);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 999px;
+  padding: 3px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  align-self: flex-start;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+}
+.mode-nav::-webkit-scrollbar { display: none; }
+
+.mode-btn {
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s;
+}
+.mode-btn:hover {
+  color: #e2e8f0;
+}
+.mode-btn.active {
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.9), rgba(14, 165, 233, 0.78));
+  border-color: rgba(125, 211, 252, 0.65);
+  color: #ffffff;
+  box-shadow: 0 2px 12px rgba(14, 165, 233, 0.45);
+}
+
 .level-strip {
   pointer-events: auto;
   display: flex;
@@ -794,6 +835,41 @@ input[type="range"] {
     display: inline-flex;
   }
 
+  .top-row {
+    flex-wrap: nowrap;
+  }
+  .brand-card {
+    padding: 5px 9px;
+    min-width: 0;
+  }
+  .brand-title {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .brand-sub {
+    font-size: 9.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 195px;
+  }
+  .icon-btn {
+    height: 32px;
+    min-width: 32px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .mode-nav {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .mode-btn {
+    padding: 4px 8px;
+    font-size: 11px;
+    flex: 1 1 auto;
+    text-align: center;
+  }
+
   .mission-brief {
     display: none;
   }
@@ -814,8 +890,23 @@ input[type="range"] {
   .bottom-dock {
     justify-content: center;
   }
+  .dock-group:first-child {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .dock-group:nth-child(2) {
+    display: none;
+  }
+  .btn-secondary {
+    min-height: 42px;
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
   .btn-check {
     flex: 1 1 auto;
+    min-height: 42px;
+    padding: 0 12px;
+    font-size: 13px;
     justify-content: center;
   }
 }

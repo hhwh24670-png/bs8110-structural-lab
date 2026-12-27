@@ -1,7 +1,26 @@
-import { evaluateBeamDesign, BS8110_CONSTANTS } from '../core/bs8110Engine.js';
-import { BEAM_LEVELS } from '../core/levels.js';
+import {
+  evaluateBeamDesign,
+  evaluateSolidSlabDesign,
+  evaluateFlatSlabDesign,
+  evaluateStaircaseDesign,
+  BS8110_CONSTANTS
+} from '../core/bs8110Engine.js';
+import {
+  BEAM_LEVELS,
+  SOLID_SLAB_PRESETS,
+  FLAT_SLAB_PRESETS,
+  STAIR_PRESETS
+} from '../core/levels.js';
 import { soundEngine } from '../core/audio.js';
 import { renderBmdSvg, renderSfdSvg, renderCrossSectionSvg } from './Diagrams.js';
+import {
+  MODE_META,
+  fmtBidi,
+  getRangeUnitForMode,
+  getModeMetrics,
+  renderModeControlsHtml,
+  renderModeReportHtml
+} from './ModeViews.js';
 
 const CONC_GRADES = [25, 30, 35, 40, 45, 50];
 const BAR_DIAS = [10, 12, 16, 20, 25, 32];
@@ -9,12 +28,33 @@ const COMP_DIAS = [8, 10, 12, 16, 20, 25];
 const LINK_DIAS = [6, 8, 10, 12];
 const EXPOSURES = ['Mild', 'Moderate', 'Severe'];
 
+const MODE_PRESETS = {
+  beam: BEAM_LEVELS,
+  solid_slab: SOLID_SLAB_PRESETS,
+  flat_slab: FLAT_SLAB_PRESETS,
+  staircase: STAIR_PRESETS
+};
+
+const EVALUATORS = {
+  beam: evaluateBeamDesign,
+  solid_slab: evaluateSolidSlabDesign,
+  flat_slab: evaluateFlatSlabDesign,
+  staircase: evaluateStaircaseDesign
+};
+
 export class AppUI {
   constructor(root, beamScene) {
     this.root = root;
     this.scene = beamScene;
-    this.level = BEAM_LEVELS[0];
-    this.state = { ...this.level.initial };
+    this.mode = 'beam';
+    this.modeStates = {
+      beam: { level: BEAM_LEVELS[0], state: { ...BEAM_LEVELS[0].initial } },
+      solid_slab: { level: SOLID_SLAB_PRESETS[0], state: { ...SOLID_SLAB_PRESETS[0].initial } },
+      flat_slab: { level: FLAT_SLAB_PRESETS[0], state: { ...FLAT_SLAB_PRESETS[0].initial } },
+      staircase: { level: STAIR_PRESETS[0], state: { ...STAIR_PRESETS[0].initial } }
+    };
+    this.level = this.modeStates.beam.level;
+    this.state = this.modeStates.beam.state;
     this.result = evaluateBeamDesign(this.state);
     this.activeTab = 'geometry'; // 'geometry' | 'materials' | 'rebar'
     this.controlsOpen = false;
@@ -43,7 +83,7 @@ export class AppUI {
               <span class="brand-dot"></span>
               <div>
                 <div class="brand-title">مختبر BS 8110 الإنشائي</div>
-                <div class="brand-sub">الوضع الأول: الكمرات الخرسانية (<span dir="ltr">RC Beams</span>)</div>
+                <div class="brand-sub" id="brand-sub">الوضع 1: الكمرات الخرسانية (<span dir="ltr">RC Beams</span>)</div>
               </div>
             </div>
             <div class="top-actions">
@@ -51,6 +91,15 @@ export class AppUI {
               <button class="icon-btn active" id="btn-sound" title="الصوت">🔊</button>
             </div>
           </div>
+
+          <nav class="mode-nav" id="mode-nav" aria-label="أوضاع التصميم">
+            ${Object.entries(MODE_META)
+              .map(
+                ([id, meta]) =>
+                  `<button class="mode-btn ${id === this.mode ? 'active' : ''}" data-mode="${id}">${meta.label}</button>`
+              )
+              .join('')}
+          </nav>
 
           <div class="xray-popover" id="xray-popover">
             <span>الشفافية</span>
@@ -89,7 +138,7 @@ export class AppUI {
 
       <aside class="controls-panel" id="controls-panel">
         <div class="panel-header">
-          <div class="panel-title">مدخلات الكمرة — BS 8110-1:1997</div>
+          <div class="panel-title" id="panel-title">مدخلات الكمرة — BS 8110-1:1997</div>
           <button class="panel-close" id="btn-close-controls">✕</button>
         </div>
         <div class="tabs">
@@ -187,6 +236,13 @@ export class AppUI {
         this.scene.setView(view);
       });
     });
+
+    this.root.querySelectorAll('#mode-nav .mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundEngine.tick();
+        this.setMode(btn.dataset.mode);
+      });
+    });
   }
 
   getCanvas() {
@@ -196,7 +252,37 @@ export class AppUI {
   setScene(beamScene) {
     this.scene = beamScene;
     this.scene.setOpacity(this.opacity);
-    this.scene.updateBeam(this.result, { frameCamera: true });
+    this.scene.updateModel(this.mode, this.result, { frameCamera: true });
+  }
+
+  setMode(mode) {
+    if (!MODE_META[mode] || mode === this.mode) return;
+    // Save current mode state
+    this.modeStates[this.mode] = { level: this.level, state: { ...this.state } };
+    this.mode = mode;
+    const saved = this.modeStates[mode];
+    this.level = saved.level;
+    this.state = { ...saved.state };
+    this.activeTab = 'geometry';
+    this.lastTestOutcome = null;
+    this.setReportOpen(false);
+    this.setControlsOpen(false);
+    this.showPick(null);
+
+    this.root.querySelectorAll('#mode-nav .mode-btn').forEach((b) =>
+      b.classList.toggle('active', b.dataset.mode === mode)
+    );
+    this.root.querySelectorAll('.tab-btn').forEach((b) =>
+      b.classList.toggle('active', b.dataset.tab === this.activeTab)
+    );
+    this.root.querySelector('#brand-sub').innerHTML = MODE_META[mode].sub;
+    this.root.querySelector('#panel-title').textContent = MODE_META[mode].panelTitle;
+    this.root.querySelectorAll('.cam-pill').forEach((b) => {
+      b.textContent = MODE_META[mode].camLabels[b.dataset.view] || b.dataset.view;
+      b.classList.toggle('active', b.dataset.view === '3d');
+    });
+    if (this.scene) this.scene.activeView = '3d';
+    this._renderAll(true);
   }
 
   setControlsOpen(open) {
@@ -221,24 +307,41 @@ export class AppUI {
   }
 
   loadLevel(levelId) {
-    const found = BEAM_LEVELS.find((l) => l.id === levelId) || BEAM_LEVELS[0];
+    const list = MODE_PRESETS[this.mode] || BEAM_LEVELS;
+    const found = list.find((l) => l.id === levelId) || list[0];
     this.level = found;
     this.state = { ...found.initial };
+    this.modeStates[this.mode] = { level: this.level, state: { ...this.state } };
     this.lastTestOutcome = null;
     this.setReportOpen(false);
     this.showPick(null);
     this._renderAll(true);
   }
 
+  loadPreset(presetId) {
+    for (const [m, list] of Object.entries(MODE_PRESETS)) {
+      const found = list.find((p) => p.id === presetId);
+      if (found) {
+        if (this.mode !== m) {
+          this.modeStates[m] = { level: found, state: { ...found.initial } };
+          this.setMode(m);
+        } else {
+          this.loadLevel(presetId);
+        }
+        return;
+      }
+    }
+  }
+
   setInput(key, value) {
-    if (this.level.locked.includes(key)) return;
+    if ((this.level.locked || []).includes(key)) return;
     this.state[key] = value;
     this.lastTestOutcome = null;
     this._renderAll(false);
   }
 
   runCheck({ instant = false } = {}) {
-    this.result = evaluateBeamDesign(this.state);
+    this.result = EVALUATORS[this.mode](this.state);
     this.setControlsOpen(false);
     this.showPick(null);
 
@@ -249,15 +352,16 @@ export class AppUI {
       this.lastTestOutcome = res.allPassed ? 'pass' : 'fail';
       if (res.allPassed) {
         soundEngine.pass();
-        this.solvedLevels.add(this.level.id);
+        this.solvedLevels.add(`${this.mode}:${this.level.id}`);
         checkBtn.classList.add('pass');
         checkBtn.textContent = '✅ تصميم آمن';
       } else {
         soundEngine.crack();
         checkBtn.classList.add('fail');
-        checkBtn.textContent = '❌ فشل — عدّل التصميم';
+        checkBtn.textContent = '❌ فشل الفحص';
       }
       this._renderLevels();
+      this._renderMetrics();
       this._renderReport();
       this.setReportOpen(true);
     };
@@ -273,9 +377,9 @@ export class AppUI {
   }
 
   _renderAll(frameCamera = false) {
-    this.result = evaluateBeamDesign(this.state);
+    this.result = EVALUATORS[this.mode](this.state);
     if (this.scene) {
-      this.scene.updateBeam(this.result, { keepTestState: false, frameCamera });
+      this.scene.updateModel(this.mode, this.result, { keepTestState: false, frameCamera });
     }
 
     const checkBtn = this.root.querySelector('#btn-check');
@@ -292,11 +396,13 @@ export class AppUI {
 
   _renderLevels() {
     const strip = this.root.querySelector('#level-strip');
-    strip.innerHTML = BEAM_LEVELS.map((l) => {
+    const list = MODE_PRESETS[this.mode] || BEAM_LEVELS;
+    strip.innerHTML = list.map((l) => {
       const cls = ['level-chip'];
       if (l.id === this.level.id) cls.push('active');
-      if (this.solvedLevels.has(l.id)) cls.push('solved');
-      const tick = this.solvedLevels.has(l.id) ? '✓ ' : '';
+      const solved = this.solvedLevels.has(`${this.mode}:${l.id}`);
+      if (solved) cls.push('solved');
+      const tick = solved ? '✓ ' : '';
       return `<button class="${cls.join(' ')}" data-lvl="${l.id}">${tick}${l.badge}: ${l.title}</button>`;
     }).join('');
     strip.querySelectorAll('.level-chip').forEach((btn) => {
@@ -309,35 +415,40 @@ export class AppUI {
 
   _renderMetrics() {
     const r = this.result;
-    const pills = [
-      { lbl: 'wu', val: `${r.loads.wu.toFixed(1)} kN/m` },
-      { lbl: 'd', val: `${r.d.toFixed(0)} mm` },
-      {
-        lbl: 'K',
-        val: `${r.flexure.K.toFixed(3)}`,
-        status: r.flexure.K > 0.156 && !r.flexure.compSteelOk ? 'bad' : ''
-      },
-      {
-        lbl: 'As',
-        val: `${r.As_tension.toFixed(0)} mm²`,
-        status: this.lastTestOutcome ? (r.flexurePass ? 'ok' : 'bad') : ''
-      },
-      {
-        lbl: 'v',
-        val: `${r.shear.v.toFixed(2)} N/mm²`,
-        status: this.lastTestOutcome ? (r.shear.pass ? 'ok' : 'bad') : ''
-      }
-    ];
+    let pills;
+    if (this.mode === 'beam') {
+      pills = [
+        { lbl: 'wu', val: `${r.loads.wu.toFixed(1)} kN/m` },
+        { lbl: 'd', val: `${r.d.toFixed(0)} mm` },
+        {
+          lbl: 'K',
+          val: `${r.flexure.K.toFixed(3)}`,
+          status: r.flexure.K > 0.156 && !r.flexure.compSteelOk ? 'bad' : ''
+        },
+        {
+          lbl: 'As',
+          val: `${r.As_tension.toFixed(0)} mm²`,
+          status: this.lastTestOutcome ? (r.flexurePass ? 'ok' : 'bad') : ''
+        },
+        {
+          lbl: 'v',
+          val: `${r.shear.v.toFixed(2)} N/mm²`,
+          status: this.lastTestOutcome ? (r.shear.pass ? 'ok' : 'bad') : ''
+        }
+      ];
+    } else {
+      pills = getModeMetrics(this.mode, r, this.lastTestOutcome);
+    }
     this.root.querySelector('#live-metrics').innerHTML = pills
       .map(
-        (p) => `<div class="metric-pill ${p.status || ''}"><span>${p.lbl}</span><strong dir="ltr">${p.val}</strong></div>`
+        (p) => `<div class="metric-pill ${p.status || ''}"><span dir="ltr">${p.lbl}</span><strong dir="ltr">${p.val}</strong></div>`
       )
       .join('');
   }
 
   _renderControls() {
     const s = this.state;
-    const locked = new Set(this.level.locked);
+    const locked = new Set(this.level.locked || []);
     const body = this.root.querySelector('#controls-body');
     const isCant = s.supportType === 'cantilever';
     const isCont = s.supportType === 'continuous';
@@ -370,7 +481,9 @@ export class AppUI {
         </div>`;
     };
 
-    if (this.activeTab === 'geometry') {
+    if (this.mode !== 'beam') {
+      body.innerHTML = renderModeControlsHtml(this.mode, this.activeTab, s, this.result);
+    } else if (this.activeTab === 'geometry') {
       body.innerHTML = `
         ${chipField('supportType', 'نوع المساند (Supports)', [
           { val: 'simple', label: 'بسيط' },
@@ -475,16 +588,17 @@ export class AppUI {
         const val = Number(e.target.value);
         this.state[key] = val;
         this.lastTestOutcome = null;
-        this.result = evaluateBeamDesign(this.state);
-        this.scene.updateBeam(this.result, { keepTestState: false, frameCamera: key === 'span' });
+        this.result = EVALUATORS[this.mode](this.state);
+        const needFrame = ['span', 'lx', 'ly', 'flightLength', 'landingLength'].includes(key);
+        this.scene.updateModel(this.mode, this.result, { keepTestState: false, frameCamera: needFrame });
         this._renderMetrics();
         const valSpan = e.target.closest('.field').querySelector('.field-val');
         if (valSpan) {
           if (key === 'tensionCount') valSpan.textContent = `${val}Ø${this.state.tensionDia} = ${this.result.As_tension.toFixed(0)} mm²`;
           else if (key === 'compCount') valSpan.textContent = `${val}Ø${this.state.compDia} = ${this.result.As_comp.toFixed(0)} mm²`;
           else {
-            const unit = key === 'span' ? 'm' : key === 'gk' || key === 'qk' ? 'kN/m' : 'mm';
-            valSpan.textContent = `${key === 'span' ? val.toFixed(1) : val} ${unit}`;
+            const { unit, fixed } = getRangeUnitForMode(this.mode, key);
+            valSpan.textContent = `${fixed ? val.toFixed(fixed) : val}${unit ? ' ' + unit : ''}`;
           }
         }
         const checkBtn = this.root.querySelector('#btn-check');
@@ -493,14 +607,17 @@ export class AppUI {
       });
     });
 
+    const strKeys = new Set(['supportType', 'exposure', 'edgeCondition', 'columnLocation']);
     body.querySelectorAll('button[data-ckey]').forEach((btn) => {
       btn.addEventListener('click', () => {
         soundEngine.tick();
         const key = btn.dataset.ckey;
         const raw = btn.dataset.cval;
-        const val = key === 'supportType' || key === 'exposure' ? raw : Number(raw);
+        const val = strKeys.has(key) ? raw : Number(raw);
         this.setInput(key, val);
-        if (key === 'supportType') this.scene.setView(this.scene.activeView);
+        if (key === 'supportType' || key === 'columnLocation' || key === 'edgeCondition') {
+          this.scene.setView(this.scene.activeView);
+        }
       });
     });
 
@@ -514,6 +631,16 @@ export class AppUI {
       });
     }
 
+    body.querySelectorAll('button[data-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundEngine.tick();
+        const key = btn.dataset.toggle;
+        this.state[key] = !this.state[key];
+        this.lastTestOutcome = null;
+        this._renderAll(false);
+      });
+    });
+
     body.querySelectorAll('button[data-mobview]').forEach((btn) => {
       btn.addEventListener('click', () => {
         soundEngine.tick();
@@ -525,6 +652,13 @@ export class AppUI {
 
   _renderReport() {
     const r = this.result;
+    if (this.mode !== 'beam') {
+      const { sub, body } = renderModeReportHtml(this.mode, r);
+      this.root.querySelector('#report-sub').textContent = sub;
+      this.root.querySelector('#report-body').innerHTML = body;
+      return;
+    }
+
     const f = r.flexure;
     const sh = r.shear;
     const df = r.deflection;
@@ -534,13 +668,6 @@ export class AppUI {
       `${BS8110_CONSTANTS.SUPPORT_LABELS_AR[r.input.supportType]} | ${r.input.b}×${r.input.h} mm | L = ${r.input.span.toFixed(1)} m | C${r.input.fcu} / fy ${r.input.fy}`;
 
     const starsText = r.allPassed ? '★'.repeat(r.metrics.stars) + '☆'.repeat(3 - r.metrics.stars) : '—';
-
-    // Isolate Latin math expressions & units cleanly inside Arabic RTL prose
-    const fmtBidi = (text) =>
-      String(text).replace(
-        /((?:<=|>=|<|>)\s*\d+(?:\.\d+)?(?:\s*(?:mm²\/mm|N\/mm²|kN·m|kN\/m|mm²|mm|kN|m|%)?)?|[A-Za-z][A-Za-z0-9_',/]*(?:\s*=\s*\d+(?:\.\d+)?(?:\s*(?:mm²\/mm|N\/mm²|kN·m|kN\/m|mm²|mm|kN|m|%))?)?)/g,
-        (m) => (/[=<>0-9]/.test(m) ? `<span dir="ltr" class="num">${m}</span>` : m)
-      );
 
     const violationsHtml =
       r.violations.length > 0 || r.spacingWarning || cv.relaxedGradeNote
@@ -668,7 +795,9 @@ export class AppUI {
 
   _exposeApi() {
     window.__BEAM_LAB__ = {
+      setMode: (mode) => this.setMode(mode),
       loadLevel: (id) => this.loadLevel(id),
+      loadPreset: (id) => this.loadPreset(id),
       setInput: (k, v) => this.setInput(k, v),
       runCheck: (instant = true) => this.runCheck({ instant }),
       setView: (mode, instant = true) => this.scene?.setView(mode, instant),
@@ -688,7 +817,7 @@ export class AppUI {
         );
         this._renderControls();
       },
-      getState: () => ({ level: this.level.id, input: this.state, allPassed: this.result.allPassed, violations: this.result.violations.length }),
+      getState: () => ({ mode: this.mode, level: this.level.id, input: this.state, allPassed: this.result.allPassed, violations: this.result.violations.length }),
       getStats: () => this.scene?.getStats()
     };
   }

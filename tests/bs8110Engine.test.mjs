@@ -213,4 +213,61 @@ const lvl3Pass = evaluateBeamDesign({
 });
 assert.equal(lvl3Pass.allPassed, true, `Level 3 solution should pass: ${JSON.stringify(lvl3Pass.violations)}`);
 
-console.log('ALL BS 8110-1:1997 UNIT TESTS PASSED ✅');
+// --- PHASE 2 TESTS: Solid Slabs, Flat Slabs, Staircases ---
+import {
+  evaluateSolidSlabDesign,
+  evaluateFlatSlabDesign,
+  evaluateStaircaseDesign
+} from '../src/core/bs8110Engine.js';
+
+// 14. Solid Slab One-Way vs Two-Way detection & Table 3.13/3.14
+const oneWay = evaluateSolidSlabDesign({ lx: 2.8, ly: 6.5, edgeCondition: 'simple', h: 150, shortDia: 10, shortSpacing: 150, longDia: 8, longSpacing: 250 });
+assert.equal(oneWay.isOneWay, true, 'ly/lx = 2.32 > 2 should be One-Way');
+assert.ok(oneWay.tableRef.includes('3.12'));
+
+const twoWaySimple = evaluateSolidSlabDesign({ lx: 4.0, ly: 4.0, edgeCondition: 'simple', h: 150, shortDia: 10, shortSpacing: 150, longDia: 10, longSpacing: 150 });
+assert.equal(twoWaySimple.isOneWay, false);
+approx(twoWaySimple.coeffs.betaSxPos, 0.062, 1e-4, 'Table 3.13 square alpha_sx');
+approx(twoWaySimple.coeffs.betaSyPos, 0.062, 1e-4, 'Table 3.13 square alpha_sy');
+
+const twoWayRestrainedNoTorsion = evaluateSolidSlabDesign({ lx: 4.0, ly: 5.0, edgeCondition: 'two_adj_disc', h: 150, torsionProvided: false });
+assert.equal(twoWayRestrainedNoTorsion.needsTorsionCorners, true);
+assert.equal(twoWayRestrainedNoTorsion.torsionOk, false, 'Missing torsion steel must fail Cl. 3.5.3.5');
+approx(twoWayRestrainedNoTorsion.torsionMatLengthM, 0.8, 1e-3, 'Torsion mat length = lx/5');
+approx(twoWayRestrainedNoTorsion.coeffs.betaSxNeg, 0.066, 0.002, 'Table 3.14 two_adj_disc negX @ 1.25');
+
+const twoWayRestrainedOk = evaluateSolidSlabDesign({ lx: 4.0, ly: 5.0, edgeCondition: 'two_adj_disc', h: 175, cover: 25, shortDia: 12, shortSpacing: 150, longDia: 10, longSpacing: 175, topDia: 12, topSpacing: 150, torsionProvided: true });
+assert.equal(twoWayRestrainedOk.torsionOk, true);
+assert.equal(twoWayRestrainedOk.allPassed, true, `Expected passing restrained slab, got: ${JSON.stringify(twoWayRestrainedOk.violations)}`);
+
+// 15. Flat Slab Table 3.18 split & Punching Shear (Cl. 3.7.7)
+const flatThin = evaluateFlatSlabDesign({ lx: 6.5, ly: 6.5, h: 175, cx: 350, cy: 350, columnLocation: 'internal', hasPunchingLinks: true });
+assert.equal(flatThin.punching.linksAllowedByDepth, false, 'Links disabled when h < 200mm (Cl. 3.7.7.6)');
+assert.equal(flatThin.punching.pass, false);
+
+const flatInt = evaluateFlatSlabDesign({ lx: 6.0, ly: 6.0, h: 250, cx: 450, cy: 450, columnLocation: 'internal', fcu: 35, colStripDia: 16, colStripSpacing: 125, midStripDia: 12, midStripSpacing: 150, hasPunchingLinks: true, punchLinkDia: 12, punchLinkCountPerRim: 16 });
+approx(flatInt.moments.M_neg_col / flatInt.moments.M_neg_total, 0.75, 1e-4, 'Table 3.18 neg col strip 75%');
+approx(flatInt.moments.M_pos_col / flatInt.moments.M_pos_total, 0.55, 1e-4, 'Table 3.18 pos col strip 55%');
+approx(flatInt.punching.betaMoment, 1.15, 1e-4, 'Internal beta = 1.15');
+approx(flatInt.punching.u1, 2 * (450 + 450) + 12 * flatInt.d, 1e-2, 'Internal 1.5d perimeter u1');
+
+const flatEdge = evaluateFlatSlabDesign({ lx: 6.0, ly: 6.0, h: 225, cx: 400, cy: 400, columnLocation: 'edge' });
+approx(flatEdge.punching.betaMoment, 1.40, 1e-4, 'Edge beta = 1.40');
+approx(flatEdge.punching.u1, 400 + 2 * 400 + 6 * flatEdge.d, 1e-2, 'Edge 1.5d perimeter u1');
+
+const flatCorner = evaluateFlatSlabDesign({ lx: 6.0, ly: 6.0, h: 225, cx: 400, cy: 400, columnLocation: 'corner' });
+approx(flatCorner.punching.betaMoment, 1.25, 1e-4, 'Corner beta = 1.25');
+approx(flatCorner.punching.u1, 400 + 400 + 3 * flatCorner.d, 1e-2, 'Corner 1.5d perimeter u1');
+
+// 16. Staircase (Section 3.10) comfort & sloped self-weight
+const stairBad = evaluateStaircaseDesign({ riser: 220, going: 270, waist: 120, flightLength: 3.4, landingLength: 1.6, mainDia: 10, mainSpacing: 225 });
+assert.equal(stairBad.comfort.pass, false, '2*220+270 = 710 > 700 must fail comfort');
+assert.equal(stairBad.allPassed, false);
+
+const stairOk = evaluateStaircaseDesign({ riser: 165, going: 280, waist: 190, flightLength: 2.8, landingLength: 1.4, mainDia: 12, mainSpacing: 125, secDia: 10, secSpacing: 200 });
+approx(stairOk.comfort.value, 610, 0.1, '2R+G = 610mm');
+assert.equal(stairOk.comfort.pass, true);
+assert.ok(stairOk.loads.swFlight > stairOk.loads.swLanding, 'Sloped flight self-weight must exceed landing');
+assert.equal(stairOk.allPassed, true, `Expected passing staircase, got: ${JSON.stringify(stairOk.violations)}`);
+
+console.log('ALL BS 8110-1:1997 PHASE 1 & PHASE 2 UNIT TESTS PASSED ✅');

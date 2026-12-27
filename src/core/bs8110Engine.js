@@ -1113,3 +1113,12 @@ export function evaluateBeamDesign(rawInput) {
     }
   };
 }
+
+export {
+  BS8110_SLAB_TABLES,
+  barAreaPerMeter,
+  computeVcTable38,
+  evaluateSolidSlabDesign,
+  evaluateFlatSlabDesign,
+  evaluateStaircaseDesign
+} from './bs8110Extensions.js';
