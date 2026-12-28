@@ -377,3 +377,190 @@ export const STAIR_PRESETS = [
     }
   }
 ];
+
+export const COLUMN_PRESETS = [
+  {
+    id: 'col-short-ok',
+    badge: 'عمود قصير',
+    title: 'عمود مقيد قصير (Braced Short)',
+    subtitle: 'Table 3.19 — آمن ومتوازن',
+    brief: 'عمود 300×400 mm بارتفاع صافي 3.2 m وحالات نهايات (1 و 1) مقيد جانبياً (Braced). لاحظ نسبة النحافة le/b < 15.',
+    initial: {
+      b: 300,
+      h: 400,
+      lo: 3.2,
+      isBraced: true,
+      topEnd: 1,
+      bottomEnd: 1,
+      cover: 30,
+      exposure: 'Mild',
+      fcu: 35,
+      fy: 460,
+      N_kN: 1200,
+      M_kNm: 85,
+      barCount: 6,
+      barDia: 20,
+      linkDia: 8,
+      linkSpacing: 200
+    }
+  },
+  {
+    id: 'col-slender-buckle',
+    badge: 'انبعاج نحيف',
+    title: 'عمود نحيف غير مقيد (Buckling)',
+    subtitle: 'Table 3.20 / 3.21 — Madd = N·au',
+    brief: 'عمود نحيف غير مقيد جانبياً (Unbraced) بارتفاع 4.4 m! اضغط "فحص التصميم" لمشاهدة الانبعاج الجانبي الناتج عن العزم الإضافي Madd.',
+    initial: {
+      b: 250,
+      h: 300,
+      lo: 4.4,
+      isBraced: false,
+      topEnd: 2,
+      bottomEnd: 1,
+      cover: 30,
+      exposure: 'Mild',
+      fcu: 30,
+      fy: 460,
+      N_kN: 950,
+      M_kNm: 65,
+      barCount: 6,
+      barDia: 16,
+      linkDia: 8,
+      linkSpacing: 220
+    }
+  },
+  {
+    id: 'col-crush',
+    badge: 'سحق محوري',
+    title: 'تجاوز التحمل المحوري Nuz',
+    subtitle: 'Crushing — 0.45fcu·Ac + 0.95fy·Asc',
+    brief: 'حمل محوري ضخم يفوق سعة المقطع Nuz! شاهد تشققات السحق الخرساني حول العمود.',
+    initial: {
+      b: 250,
+      h: 250,
+      lo: 3.0,
+      isBraced: true,
+      topEnd: 1,
+      bottomEnd: 1,
+      cover: 30,
+      exposure: 'Mild',
+      fcu: 25,
+      fy: 460,
+      N_kN: 1850,
+      M_kNm: 40,
+      barCount: 4,
+      barDia: 16,
+      linkDia: 8,
+      linkSpacing: 200
+    }
+  }
+];
+
+export const PAD_PRESETS = [
+  {
+    id: 'pad-safe',
+    badge: 'قاعدة آمنة',
+    title: 'قاعدة منفصلة فوق نظافة (Blinding)',
+    subtitle: 'Cl. 3.3.1.4 — غطاء ≥ 40mm',
+    brief: 'قاعدة 2.4×2.4×0.55 m فوق خرسانة نظافة Blinding بقدرة تحمل تربة qa = 200 kN/m². جميع فحوصات التربة والانحناء والقص (1.0d / 1.5d) محققة.',
+    initial: {
+      L: 2.4,
+      B: 2.4,
+      h: 550,
+      cx: 400,
+      cy: 400,
+      gk: 650,
+      qk: 350,
+      qa: 200,
+      hasBlinding: true,
+      cover: 50,
+      exposure: 'Moderate',
+      fcu: 35,
+      fy: 460,
+      barDiaX: 16,
+      barSpacingX: 150,
+      barDiaY: 16,
+      barSpacingY: 150
+    }
+  },
+  {
+    id: 'pad-soil-fail',
+    badge: 'هبوط تربة',
+    title: 'فشل التربة ونقص الغطاء (بدون نظافة)',
+    subtitle: 'SLS > qa وغطاء < 75mm',
+    brief: 'قاعدة صغيرة بدون خرسانة نظافة (تُصب مباشرة على التربة، المطلوب غطاء ≥ 75 mm!) — اضغط "فحص التصميم" لمشاهدة هبوط القاعدة.',
+    initial: {
+      L: 1.8,
+      B: 1.8,
+      h: 400,
+      cx: 350,
+      cy: 350,
+      gk: 650,
+      qk: 400,
+      qa: 180,
+      hasBlinding: false,
+      cover: 45,
+      exposure: 'Moderate',
+      fcu: 35,
+      fy: 460,
+      barDiaX: 12,
+      barSpacingX: 200,
+      barDiaY: 12,
+      barSpacingY: 200
+    }
+  },
+  {
+    id: 'pad-punch-fail',
+    badge: 'قص ثاقب',
+    title: 'اختراق عمود للقاعدة (Punching 1.5d)',
+    subtitle: 'سمك غير كافٍ — Cl. 3.11.3.4',
+    brief: 'قاعدة عريضة ولكن بسمك قليل 275 mm تحت حمل عالٍ — يفشل القص الثاقب عند محيط 1.5d ويخترق العمود القاعدة!',
+    initial: {
+      L: 2.8,
+      B: 2.8,
+      h: 275,
+      cx: 300,
+      cy: 300,
+      gk: 950,
+      qk: 550,
+      qa: 220,
+      hasBlinding: true,
+      cover: 50,
+      exposure: 'Moderate',
+      fcu: 30,
+      fy: 460,
+      barDiaX: 16,
+      barSpacingX: 175,
+      barDiaY: 16,
+      barSpacingY: 175
+    }
+  }
+];
+
+export const TRUSS_PRESETS = [
+  {
+    id: 'truss-pratt',
+    badge: 'برات (Pratt)',
+    title: 'جسر برات معدني (Pratt Truss)',
+    subtitle: 'بحر 12 m — متوازن للأحمال القياسية',
+    brief: 'جسر برات قياسي ببحر 12 m فوق الوادي. استخدم أدوات التحرير لإضافة أو حذف عقد وعناصر، أو اضغط "اختبار التحميل" لعبور الشاحنة!',
+    initial: { kind: 'pratt', truckWeightKN: 180 }
+  },
+  {
+    id: 'truss-warren',
+    badge: 'وارن (Warren)',
+    title: 'جسر وارن مثلثات متساوية',
+    subtitle: 'توزيع فعّال للشد والضغط',
+    brief: 'جسر وارن بكفاءة ممتازة لعناصر الضغط (الأخضر) والشد (الأحمر). جرّب زيادة وزن الشاحنة حتى نقطة الانهيار!',
+    initial: { kind: 'warren', truckWeightKN: 210 }
+  },
+  {
+    id: 'truss-weak',
+    badge: 'تجربة انهيار',
+    title: 'جسر معدني ضعيف (قابل للانهيار)',
+    subtitle: 'فيزياء cannon-es الواقعية!',
+    brief: 'مقاطع الحديد هنا نحيفة للغاية — اضغط "اختبار التحميل" لمشاهدة وميض التحذير ثم انهيار الجسر وسقوط الشاحنة في الوادي!',
+    initial: { kind: 'weak', truckWeightKN: 240 }
+  }
+];
+

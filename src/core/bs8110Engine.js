@@ -1122,3 +1122,9 @@ export {
   evaluateFlatSlabDesign,
   evaluateStaircaseDesign
 } from './bs8110Extensions.js';
+
+export {
+  BS8110_COLUMN_TABLES,
+  evaluateColumnDesign,
+  evaluatePadFoundationDesign
+} from './bs8110Phase3.js';

@@ -862,10 +862,12 @@ input[type="range"] {
   .mode-nav {
     width: 100%;
     justify-content: space-between;
+    gap: 2px;
+    padding: 2px;
   }
   .mode-btn {
-    padding: 4px 8px;
-    font-size: 11px;
+    padding: 4px 5px;
+    font-size: 10.5px;
     flex: 1 1 auto;
     text-align: center;
   }

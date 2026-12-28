@@ -3,14 +3,20 @@ import {
   evaluateSolidSlabDesign,
   evaluateFlatSlabDesign,
   evaluateStaircaseDesign,
+  evaluateColumnDesign,
+  evaluatePadFoundationDesign,
   BS8110_CONSTANTS
 } from '../core/bs8110Engine.js';
 import {
   BEAM_LEVELS,
   SOLID_SLAB_PRESETS,
   FLAT_SLAB_PRESETS,
-  STAIR_PRESETS
+  STAIR_PRESETS,
+  COLUMN_PRESETS,
+  PAD_PRESETS,
+  TRUSS_PRESETS
 } from '../core/levels.js';
+import { makePrattTruss, makeWarrenTruss, makeWeakTruss } from '../core/trussEngine.js';
 import { soundEngine } from '../core/audio.js';
 import { renderBmdSvg, renderSfdSvg, renderCrossSectionSvg } from './Diagrams.js';
 import {
@@ -21,6 +27,12 @@ import {
   renderModeControlsHtml,
   renderModeReportHtml
 } from './ModeViews.js';
+import {
+  getPhase3RangeUnit,
+  getPhase3Metrics,
+  renderPhase3ControlsHtml,
+  renderPhase3ReportHtml
+} from './Phase3Views.js';
 
 const CONC_GRADES = [25, 30, 35, 40, 45, 50];
 const BAR_DIAS = [10, 12, 16, 20, 25, 32];
@@ -32,14 +44,26 @@ const MODE_PRESETS = {
   beam: BEAM_LEVELS,
   solid_slab: SOLID_SLAB_PRESETS,
   flat_slab: FLAT_SLAB_PRESETS,
-  staircase: STAIR_PRESETS
+  staircase: STAIR_PRESETS,
+  column: COLUMN_PRESETS,
+  pad_foundation: PAD_PRESETS,
+  truss_bridge: TRUSS_PRESETS
 };
 
 const EVALUATORS = {
   beam: evaluateBeamDesign,
   solid_slab: evaluateSolidSlabDesign,
   flat_slab: evaluateFlatSlabDesign,
-  staircase: evaluateStaircaseDesign
+  staircase: evaluateStaircaseDesign,
+  column: evaluateColumnDesign,
+  pad_foundation: evaluatePadFoundationDesign,
+  truss_bridge: () => ({ mode: 'truss_bridge', allPassed: true, violations: [] })
+};
+
+const TRUSS_BUILDERS = {
+  pratt: makePrattTruss,
+  warren: makeWarrenTruss,
+  weak: makeWeakTruss
 };
 
 export class AppUI {
@@ -51,8 +75,12 @@ export class AppUI {
       beam: { level: BEAM_LEVELS[0], state: { ...BEAM_LEVELS[0].initial } },
       solid_slab: { level: SOLID_SLAB_PRESETS[0], state: { ...SOLID_SLAB_PRESETS[0].initial } },
       flat_slab: { level: FLAT_SLAB_PRESETS[0], state: { ...FLAT_SLAB_PRESETS[0].initial } },
-      staircase: { level: STAIR_PRESETS[0], state: { ...STAIR_PRESETS[0].initial } }
+      staircase: { level: STAIR_PRESETS[0], state: { ...STAIR_PRESETS[0].initial } },
+      column: { level: COLUMN_PRESETS[0], state: { ...COLUMN_PRESETS[0].initial } },
+      pad_foundation: { level: PAD_PRESETS[0], state: { ...PAD_PRESETS[0].initial } },
+      truss_bridge: { level: TRUSS_PRESETS[0], state: { ...TRUSS_PRESETS[0].initial } }
     };
+    this.trussSummary = null;
     this.level = this.modeStates.beam.level;
     this.state = this.modeStates.beam.state;
     this.result = evaluateBeamDesign(this.state);
@@ -257,7 +285,6 @@ export class AppUI {
 
   setMode(mode) {
     if (!MODE_META[mode] || mode === this.mode) return;
-    // Save current mode state
     this.modeStates[this.mode] = { level: this.level, state: { ...this.state } };
     this.mode = mode;
     const saved = this.modeStates[mode];
@@ -272,6 +299,8 @@ export class AppUI {
     this.root.querySelectorAll('#mode-nav .mode-btn').forEach((b) =>
       b.classList.toggle('active', b.dataset.mode === mode)
     );
+    const tabsEl = this.root.querySelector('.tabs');
+    if (tabsEl) tabsEl.style.display = mode === 'truss_bridge' ? 'none' : '';
     this.root.querySelectorAll('.tab-btn').forEach((b) =>
       b.classList.toggle('active', b.dataset.tab === this.activeTab)
     );
@@ -282,7 +311,38 @@ export class AppUI {
       b.classList.toggle('active', b.dataset.view === '3d');
     });
     if (this.scene) this.scene.activeView = '3d';
+    if (mode === 'truss_bridge' && this.scene) {
+      const tb = this.scene.ensureTrussBridge((sum) => this._onTrussUpdate(sum));
+      const builder = TRUSS_BUILDERS[this.state.kind] || makePrattTruss;
+      tb.setTruss(builder(), this.state.truckWeightKN || 180);
+      this.trussSummary = tb.getSummary();
+    }
     this._renderAll(true);
+  }
+
+  _onTrussUpdate(sum) {
+    this.trussSummary = sum;
+    if (this.mode !== 'truss_bridge') return;
+    this._renderMetrics();
+    const checkBtn = this.root.querySelector('#btn-check');
+    if (checkBtn) {
+      checkBtn.classList.remove('pass', 'fail');
+      if (sum.simState === 'collapsed') {
+        checkBtn.classList.add('fail');
+        checkBtn.textContent = '💥 انهار — إعادة ضبط';
+      } else if (sum.simState === 'passed') {
+        checkBtn.classList.add('pass');
+        checkBtn.textContent = '✅ عبرت بأمان!';
+      } else if (sum.simState === 'running' || sum.simState === 'warning') {
+        checkBtn.textContent = '🚚 الشاحنة تعبر...';
+      } else {
+        checkBtn.textContent = '🚚 اختبار التحميل';
+      }
+    }
+    const tbEl = this.root.querySelector('#controls-body');
+    if (tbEl && !tbEl.querySelector('input[data-trussweight]:focus')) {
+      this._renderControls();
+    }
   }
 
   setControlsOpen(open) {
@@ -315,6 +375,12 @@ export class AppUI {
     this.lastTestOutcome = null;
     this.setReportOpen(false);
     this.showPick(null);
+    if (this.mode === 'truss_bridge' && this.scene) {
+      const tb = this.scene.ensureTrussBridge((sum) => this._onTrussUpdate(sum));
+      const builder = TRUSS_BUILDERS[this.state.kind] || makePrattTruss;
+      tb.setTruss(builder(), this.state.truckWeightKN || 180);
+      this.trussSummary = tb.getSummary();
+    }
     this._renderAll(true);
   }
 
@@ -341,6 +407,16 @@ export class AppUI {
   }
 
   runCheck({ instant = false } = {}) {
+    if (this.mode === 'truss_bridge') {
+      const tb = this.scene?.ensureTrussBridge((sum) => this._onTrussUpdate(sum));
+      if (!tb) return;
+      this.setControlsOpen(false);
+      this.showPick(null);
+      if (tb.simState === 'collapsed') tb.resetSimulation();
+      else tb.runTest();
+      return;
+    }
+
     this.result = EVALUATORS[this.mode](this.state);
     this.setControlsOpen(false);
     this.showPick(null);
@@ -383,7 +459,10 @@ export class AppUI {
     }
 
     const checkBtn = this.root.querySelector('#btn-check');
-    if (this.lastTestOutcome === null) {
+    if (this.mode === 'truss_bridge') {
+      checkBtn.classList.remove('pass', 'fail');
+      checkBtn.textContent = '🚚 اختبار التحميل';
+    } else if (this.lastTestOutcome === null) {
       checkBtn.classList.remove('pass', 'fail');
       checkBtn.textContent = '🔬 فحص التصميم';
     }
@@ -436,6 +515,8 @@ export class AppUI {
           status: this.lastTestOutcome ? (r.shear.pass ? 'ok' : 'bad') : ''
         }
       ];
+    } else if (this.mode === 'column' || this.mode === 'pad_foundation' || this.mode === 'truss_bridge') {
+      pills = getPhase3Metrics(this.mode, r, this.lastTestOutcome, this.trussSummary);
     } else {
       pills = getModeMetrics(this.mode, r, this.lastTestOutcome);
     }
@@ -481,7 +562,9 @@ export class AppUI {
         </div>`;
     };
 
-    if (this.mode !== 'beam') {
+    if (this.mode === 'column' || this.mode === 'pad_foundation' || this.mode === 'truss_bridge') {
+      body.innerHTML = renderPhase3ControlsHtml(this.mode, this.activeTab, s, this.result, this.trussSummary);
+    } else if (this.mode !== 'beam') {
       body.innerHTML = renderModeControlsHtml(this.mode, this.activeTab, s, this.result);
     } else if (this.activeTab === 'geometry') {
       body.innerHTML = `
@@ -589,7 +672,7 @@ export class AppUI {
         this.state[key] = val;
         this.lastTestOutcome = null;
         this.result = EVALUATORS[this.mode](this.state);
-        const needFrame = ['span', 'lx', 'ly', 'flightLength', 'landingLength'].includes(key);
+        const needFrame = ['span', 'lx', 'ly', 'flightLength', 'landingLength', 'L', 'B', 'lo'].includes(key);
         this.scene.updateModel(this.mode, this.result, { keepTestState: false, frameCamera: needFrame });
         this._renderMetrics();
         const valSpan = e.target.closest('.field').querySelector('.field-val');
@@ -597,7 +680,10 @@ export class AppUI {
           if (key === 'tensionCount') valSpan.textContent = `${val}Ø${this.state.tensionDia} = ${this.result.As_tension.toFixed(0)} mm²`;
           else if (key === 'compCount') valSpan.textContent = `${val}Ø${this.state.compDia} = ${this.result.As_comp.toFixed(0)} mm²`;
           else {
-            const { unit, fixed } = getRangeUnitForMode(this.mode, key);
+            const { unit, fixed } =
+              this.mode === 'column' || this.mode === 'pad_foundation'
+                ? getPhase3RangeUnit(key)
+                : getRangeUnitForMode(this.mode, key);
             valSpan.textContent = `${fixed ? val.toFixed(fixed) : val}${unit ? ' ' + unit : ''}`;
           }
         }
@@ -608,14 +694,15 @@ export class AppUI {
     });
 
     const strKeys = new Set(['supportType', 'exposure', 'edgeCondition', 'columnLocation']);
+    const boolKeys = new Set(['isBraced']);
     body.querySelectorAll('button[data-ckey]').forEach((btn) => {
       btn.addEventListener('click', () => {
         soundEngine.tick();
         const key = btn.dataset.ckey;
         const raw = btn.dataset.cval;
-        const val = strKeys.has(key) ? raw : Number(raw);
+        const val = boolKeys.has(key) ? raw === 'true' : strKeys.has(key) ? raw : Number(raw);
         this.setInput(key, val);
-        if (key === 'supportType' || key === 'columnLocation' || key === 'edgeCondition') {
+        if (key === 'supportType' || key === 'columnLocation' || key === 'edgeCondition' || key === 'isBraced') {
           this.scene.setView(this.scene.activeView);
         }
       });
@@ -641,6 +728,39 @@ export class AppUI {
       });
     });
 
+    // Truss Bridge Editor Bindings
+    body.querySelectorAll('button[data-trusstool]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundEngine.tick();
+        const tb = this.scene?.ensureTrussBridge((sum) => this._onTrussUpdate(sum));
+        if (tb) tb.setEditTool(btn.dataset.trusstool);
+      });
+    });
+    const twRange = body.querySelector('input[data-trussweight]');
+    if (twRange) {
+      twRange.addEventListener('input', (e) => {
+        const w = Number(e.target.value);
+        this.state.truckWeightKN = w;
+        const span = e.target.closest('.field').querySelector('.field-val');
+        if (span) span.textContent = `${w} kN`;
+        const tb = this.scene?.ensureTrussBridge((sum) => this._onTrussUpdate(sum));
+        if (tb) tb.setTruckWeight(w);
+      });
+    }
+    body.querySelectorAll('button[data-trussact]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tb = this.scene?.ensureTrussBridge((sum) => this._onTrussUpdate(sum));
+        if (!tb) return;
+        if (btn.dataset.trussact === 'run') {
+          this.setControlsOpen(false);
+          tb.runTest();
+        } else {
+          soundEngine.tick();
+          tb.resetSimulation();
+        }
+      });
+    });
+
     body.querySelectorAll('button[data-mobview]').forEach((btn) => {
       btn.addEventListener('click', () => {
         soundEngine.tick();
@@ -652,6 +772,29 @@ export class AppUI {
 
   _renderReport() {
     const r = this.result;
+    if (this.mode === 'truss_bridge') {
+      const ts = this.trussSummary || { nodeCount: 0, memberCount: 0, truckWeightKN: 180, maxUtilPct: 0, maxDeflMm: 0, stable: true, simState: 'idle' };
+      this.root.querySelector('#report-sub').textContent = `تحليل جسر معدني بطريقة المصفوفات (DSM) + فيزياء cannon-es`;
+      this.root.querySelector('#report-body').innerHTML = `
+        <div class="verdict-banner ${ts.stable && ts.simState !== 'collapsed' && ts.allSafe !== false ? 'pass' : 'fail'}">
+          <div>
+            <div class="verdict-title">${ts.simState === 'collapsed' ? '💥 انهار الجسر تحت حمل الشاحنة!' : !ts.stable ? '⚠️ الجسر غير مستقر هندسياً' : ts.allSafe === false ? '⚠️ تجاوز أحد العناصر حد التحمل' : '✅ الجسر مستقر وآمن حالياً'}</div>
+            <div class="verdict-meta"><span dir="ltr">Truck = ${ts.truckWeightKN} kN | Max Util = ${ts.maxUtilPct}% | Max Defl = ${Number(ts.maxDeflMm || 0).toFixed(1)} mm</span></div>
+          </div>
+          <div class="score-badge"><div class="score-val" dir="ltr">${ts.maxUtilPct}%</div><div class="score-lbl">الإجهاد الأقصى</div></div>
+        </div>
+        <div class="checks-grid">
+          <div class="check-card"><div class="check-card-head"><span>معلومات المنشأ</span></div><div class="check-kv"><span>العقد (Nodes)</span><span dir="ltr">${ts.nodeCount}</span><span>العناصر (Members)</span><span dir="ltr">${ts.memberCount}</span><span>وزن الشاحنة</span><span dir="ltr">${ts.truckWeightKN} kN</span></div></div>
+          <div class="check-card"><div class="check-card-head"><span>دليل الألوان</span></div><div class="check-kv"><span style="color:#34d399;">■ أخضر</span><span>ضغط (Compression)</span><span style="color:#f87171;">■ أحمر</span><span>شد (Tension)</span><span style="color:#facc15;">■ وميض أصفر</span><span>تحذير <span dir="ltr">≥ 80%</span></span></div></div>
+        </div>`;
+      return;
+    }
+    if (this.mode === 'column' || this.mode === 'pad_foundation') {
+      const { sub, body } = renderPhase3ReportHtml(this.mode, r);
+      this.root.querySelector('#report-sub').textContent = sub;
+      this.root.querySelector('#report-body').innerHTML = body;
+      return;
+    }
     if (this.mode !== 'beam') {
       const { sub, body } = renderModeReportHtml(this.mode, r);
       this.root.querySelector('#report-sub').textContent = sub;
@@ -817,6 +960,14 @@ export class AppUI {
         );
         this._renderControls();
       },
+      setTrussTool: (tool) => this.scene?.trussBridge?.setEditTool(tool),
+      resetTruss: () => this.scene?.trussBridge?.resetSimulation(),
+      runTrussTest: () => this.scene?.trussBridge?.runTest(),
+      setTruckWeight: (w) => {
+        this.state.truckWeightKN = w;
+        this.scene?.trussBridge?.setTruckWeight(w);
+      },
+      getTrussSummary: () => this.scene?.trussBridge?.getSummary() || this.trussSummary || null,
       getState: () => ({ mode: this.mode, level: this.level.id, input: this.state, allPassed: this.result.allPassed, violations: this.result.violations.length }),
       getStats: () => this.scene?.getStats()
     };

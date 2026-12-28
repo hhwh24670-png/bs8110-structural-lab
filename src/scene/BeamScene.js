@@ -5,6 +5,9 @@ import { buildBeamAssembly, disposeObject3D } from './BeamGeometryBuilder.js';
 import { buildSolidSlabAssembly } from './SolidSlabBuilder.js';
 import { buildFlatSlabAssembly } from './FlatSlabBuilder.js';
 import { buildStaircaseAssembly } from './StaircaseBuilder.js';
+import { buildColumnAssembly } from './ColumnBuilder.js';
+import { buildPadFoundationAssembly } from './PadFoundationBuilder.js';
+import { TrussBridgeController } from './TrussBridgeScene.js';
 import { CrackSystem } from './CrackSystem.js';
 
 export class BeamScene {
@@ -92,6 +95,8 @@ export class BeamScene {
     this.testElapsed = 0;
     this.shakeTime = 0;
     this.shakeOrigin = new THREE.Vector3();
+    this.trussBridge = null;
+    this.onTrussUpdate = () => {};
 
     // Camera transition state
     this.camGoalPos = null;
@@ -127,6 +132,19 @@ export class BeamScene {
     this.renderer.setAnimationLoop(() => this._tick());
   }
 
+  ensureTrussBridge(onUpdate) {
+    if (onUpdate) this.onTrussUpdate = onUpdate;
+    if (!this.trussBridge) {
+      this.trussBridge = new TrussBridgeController(this.textures, {
+        onUpdate: (sum) => this.onTrussUpdate(sum),
+        onSelect: (info) => this.onSelect(info)
+      });
+      this.trussBridge.root.visible = false;
+      this.scene.add(this.trussBridge.root);
+    }
+    return this.trussBridge;
+  }
+
   _handlePick(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -134,6 +152,11 @@ export class BeamScene {
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    if (this.mode === 'truss_bridge' && this.trussBridge) {
+      this.trussBridge.handleTap(this.raycaster);
+      return;
+    }
+
     const targets = [];
     this.beamPivot.traverse((o) => {
       if (o.isMesh && o.userData?.selectable) targets.push(o);
@@ -143,7 +166,6 @@ export class BeamScene {
     });
     const hits = this.raycaster.intersectObjects(targets, false);
     if (hits.length > 0) {
-      // Prefer cracks / rebar / links over translucent concrete shell when clicking through it
       const preferred =
         hits.find((h) => h.object.userData.kind === 'crack') ||
         hits.find((h) => h.object.userData.kind !== 'concrete') ||
@@ -169,6 +191,37 @@ export class BeamScene {
     const m = mode || 'beam';
     this.mode = m;
     this.currentResult = result;
+
+    if (m === 'truss_bridge') {
+      this.beamPivot.visible = false;
+      this.supportsHolder.visible = false;
+      this.floor.visible = false;
+      this.crackSystem.clear();
+      this._clearDeflectionCurve();
+      this.scene.fog = new THREE.FogExp2(0x0b1220, 0.018);
+      const tb = this.ensureTrussBridge();
+      tb.root.visible = true;
+      this.keyLight.shadow.camera.left = -16;
+      this.keyLight.shadow.camera.right = 16;
+      this.keyLight.shadow.camera.top = 12;
+      this.keyLight.shadow.camera.bottom = -12;
+      this.keyLight.shadow.camera.far = 48;
+      this.keyLight.shadow.camera.updateProjectionMatrix();
+      if (frameCamera) this.setView(this.activeView, true);
+      return;
+    }
+
+    // Standard BS 8110 concrete lab modes
+    this.beamPivot.visible = true;
+    this.supportsHolder.visible = true;
+    this.floor.visible = true;
+    this.scene.fog = new THREE.FogExp2(0x0b1220, 0.042);
+    if (this.trussBridge) {
+      this.scene.remove(this.trussBridge.root);
+      this.trussBridge.dispose();
+      this.trussBridge = null;
+    }
+
     if (!keepTestState) {
       this.testState = 'idle';
       this.testElapsed = 0;
@@ -193,6 +246,10 @@ export class BeamScene {
       built = buildFlatSlabAssembly(result, this.textures, opts);
     } else if (m === 'staircase') {
       built = buildStaircaseAssembly(result, this.textures, opts);
+    } else if (m === 'column') {
+      built = buildColumnAssembly(result, this.textures, opts);
+    } else if (m === 'pad_foundation') {
+      built = buildPadFoundationAssembly(result, this.textures, opts);
     } else {
       built = buildBeamAssembly(result, this.textures, opts);
     }
@@ -208,6 +265,8 @@ export class BeamScene {
       result.input?.span || 0,
       result.input?.lx || 0,
       result.input?.ly || 0,
+      result.input?.L || 0,
+      result.input?.lo || 0,
       result.geometry?.L_total || 0,
       4.5
     );
@@ -376,6 +435,53 @@ export class BeamScene {
         pos = new THREE.Vector3(dist * 0.34, target.y + dist * 0.24, dist * 0.92);
       }
       this.controls.maxDistance = Math.max(28, dist * 2.2);
+    } else if (this.mode === 'column') {
+      const lo = this.currentResult?.input?.lo ?? 3.4;
+      const halfH = lo * 0.5 + 1.85;
+      const fitV = halfH / Math.tan(vFovRad / 2);
+      const fitH = 2.0 / Math.tan(hFovRad / 2);
+      const dist = Math.max(7.2, Math.max(fitV, fitH) * (aspect < 0.75 ? 1.24 : 1.28));
+      target = new THREE.Vector3(0.05, lo * 0.62 + 0.55, 0);
+      if (mode === 'side') {
+        pos = new THREE.Vector3(0, target.y, dist * 1.04);
+      } else if (mode === 'section') {
+        pos = new THREE.Vector3(0.1, lo + 2.6, 0.35);
+        target.set(0, lo * 0.72, 0);
+      } else {
+        pos = new THREE.Vector3(dist * 0.42, target.y + dist * 0.08, dist * 0.9);
+      }
+      this.controls.maxDistance = Math.max(30, dist * 2.2);
+    } else if (this.mode === 'pad_foundation') {
+      const L = this.currentResult?.input?.L ?? 2.4;
+      const B = this.currentResult?.input?.B ?? 2.4;
+      const radius = Math.hypot(L * 0.5, B * 0.5) + 1.25;
+      const fitDist = radius / Math.max(0.24, minTan);
+      const dist = Math.max(6.8, fitDist * (aspect < 0.75 ? 1.15 : 1.28));
+      target = new THREE.Vector3(0, aspect < 0.75 ? 0.95 : 1.32, 0);
+      if (mode === 'side') {
+        pos = new THREE.Vector3(0, target.y, dist * 0.96);
+      } else if (mode === 'section') {
+        pos = new THREE.Vector3(0, dist * 1.08, 0.25);
+        target.set(0, 0.1, 0);
+      } else {
+        pos = new THREE.Vector3(dist * 0.52, target.y + dist * 0.42, dist * 0.72);
+      }
+      this.controls.maxDistance = Math.max(28, dist * 2.2);
+    } else if (this.mode === 'truss_bridge') {
+      const halfSpan = 8.4;
+      const fitH = halfSpan / Math.tan(hFovRad / 2);
+      const fitV = 4.8 / Math.tan(vFovRad / 2);
+      const dist = Math.max(12.5, Math.max(fitH, fitV) * 1.06);
+      target = new THREE.Vector3(0, 0.65, 0);
+      if (mode === 'side') {
+        pos = new THREE.Vector3(0, 1.35, dist * 1.02);
+      } else if (mode === 'section') {
+        pos = new THREE.Vector3(0, dist * 0.95, 1.5);
+        target.set(0, 0.0, 0);
+      } else {
+        pos = new THREE.Vector3(dist * 0.22, Math.max(4.4, dist * 0.26), dist * 0.94);
+      }
+      this.controls.maxDistance = 42;
     } else {
       // Phase 1 RC Beam framing
       const L = this.currentResult?.input?.span ?? 5.0;
@@ -415,10 +521,9 @@ export class BeamScene {
     const h = Math.max(1, parent.clientHeight);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    // Slight responsive FOV tweak for narrow portrait phones so model fits cleanly
     this.camera.fov = w < h ? 52 : 42;
     this.camera.updateProjectionMatrix();
-    if (this.currentResult) {
+    if (this.currentResult || this.mode === 'truss_bridge') {
       this.setView(this.activeView, true);
     }
   }
@@ -428,48 +533,52 @@ export class BeamScene {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
-    // Animated load test ramp-up (~0.65s)
-    if (this.testState === 'testing') {
-      this.testElapsed += dt;
-      const t = Math.min(1, this.testElapsed / 0.65);
-      if (this.assembly?.loadArrowsGroup) {
-        const press = Math.sin(t * Math.PI) * 0.12;
-        this.assembly.loadArrowsGroup.position.y = -press;
-      }
-      if (t >= 1) {
-        if (this.assembly?.loadArrowsGroup) this.assembly.loadArrowsGroup.position.y = 0;
-        const cb = this.onTestComplete;
-        this.onTestComplete = null;
-        this.applyFinalInspection(this.currentResult);
-        if (cb) cb(this.currentResult);
-      }
-    }
-
-    // Subtle deflection tilt animation for cantilever on fail/pass
-    if (this.mode === 'beam' && this.currentResult?.input?.supportType === 'cantilever' && (this.testState === 'fail' || this.testState === 'pass')) {
-      const targetAngle = this.testState === 'fail' ? -0.045 : -0.009;
-      const L = this.currentResult.input.span;
-      const cur = this.beamPivot.rotation.z;
-      const next = cur + (targetAngle - cur) * (1 - Math.exp(-5 * dt));
-      this.beamPivot.rotation.z = next;
-      this.beamPivot.position.set(
-        -(L / 2) * (1 - Math.cos(next)),
-        -(L / 2) * Math.sin(next) * -1,
-        0
-      );
+    if (this.mode === 'truss_bridge' && this.trussBridge) {
+      this.trussBridge.update(dt, now);
     } else {
-      const f = 1 - Math.exp(-8 * dt);
-      this.beamPivot.rotation.z *= 1 - f;
-      this.beamPivot.position.multiplyScalar(1 - f);
-    }
-
-    if (this.mode === 'beam') {
-      this.crackSystem.update(dt);
-      if (this.assembly?.loadArrowsGroup && this.testState === 'idle') {
-        this.assembly.loadArrowsGroup.position.y = Math.sin(now * 0.0028) * 0.016;
+      // Animated load test ramp-up (~0.65s)
+      if (this.testState === 'testing') {
+        this.testElapsed += dt;
+        const t = Math.min(1, this.testElapsed / 0.65);
+        if (this.assembly?.loadArrowsGroup) {
+          const press = Math.sin(t * Math.PI) * 0.12;
+          this.assembly.loadArrowsGroup.position.y = -press;
+        }
+        if (t >= 1) {
+          if (this.assembly?.loadArrowsGroup) this.assembly.loadArrowsGroup.position.y = 0;
+          const cb = this.onTestComplete;
+          this.onTestComplete = null;
+          this.applyFinalInspection(this.currentResult);
+          if (cb) cb(this.currentResult);
+        }
       }
-    } else if (this.assembly?.animate) {
-      this.assembly.animate(dt, now, this.testState);
+
+      // Subtle deflection tilt animation for cantilever on fail/pass
+      if (this.mode === 'beam' && this.currentResult?.input?.supportType === 'cantilever' && (this.testState === 'fail' || this.testState === 'pass')) {
+        const targetAngle = this.testState === 'fail' ? -0.045 : -0.009;
+        const L = this.currentResult.input.span;
+        const cur = this.beamPivot.rotation.z;
+        const next = cur + (targetAngle - cur) * (1 - Math.exp(-5 * dt));
+        this.beamPivot.rotation.z = next;
+        this.beamPivot.position.set(
+          -(L / 2) * (1 - Math.cos(next)),
+          -(L / 2) * Math.sin(next) * -1,
+          0
+        );
+      } else {
+        const f = 1 - Math.exp(-8 * dt);
+        this.beamPivot.rotation.z *= 1 - f;
+        this.beamPivot.position.multiplyScalar(1 - f);
+      }
+
+      if (this.mode === 'beam') {
+        this.crackSystem.update(dt);
+        if (this.assembly?.loadArrowsGroup && this.testState === 'idle') {
+          this.assembly.loadArrowsGroup.position.y = Math.sin(now * 0.0028) * 0.016;
+        }
+      } else if (this.assembly?.animate) {
+        this.assembly.animate(dt, now, this.testState);
+      }
     }
 
     // Camera transition
@@ -513,6 +622,7 @@ export class BeamScene {
     this.canvas.removeEventListener('pointerdown', this._onPointerDown);
     this.canvas.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('resize', this._onResize);
+    if (this.trussBridge) this.trussBridge.dispose();
     this.crackSystem.dispose();
     this._clearDeflectionCurve();
     disposeObject3D(this.beamPivot);

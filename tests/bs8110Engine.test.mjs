@@ -270,4 +270,65 @@ assert.equal(stairOk.comfort.pass, true);
 assert.ok(stairOk.loads.swFlight > stairOk.loads.swLanding, 'Sloped flight self-weight must exceed landing');
 assert.equal(stairOk.allPassed, true, `Expected passing staircase, got: ${JSON.stringify(stairOk.violations)}`);
 
-console.log('ALL BS 8110-1:1997 PHASE 1 & PHASE 2 UNIT TESTS PASSED ✅');
+// --- PHASE 3 TESTS: RC Columns, Pad Foundations, Truss Bridge DSM ---
+import {
+  evaluateColumnDesign,
+  evaluatePadFoundationDesign
+} from '../src/core/bs8110Engine.js';
+import {
+  analyzeTrussBridge,
+  makePrattTruss,
+  makeWeakTruss
+} from '../src/core/trussEngine.js';
+
+// 17. RC Columns (Section 3.8 — Tables 3.19, 3.20, 3.21, emin, Nuz with 0.95fy)
+const colShort = evaluateColumnDesign({ b: 300, h: 400, lo: 3.2, isBraced: true, topEnd: 1, bottomEnd: 1, cover: 30, fcu: 35, fy: 460, N_kN: 1200, M_kNm: 85, barCount: 6, barDia: 20 });
+approx(colShort.beta, 0.75, 1e-4, 'Table 3.19 braced (1,1) beta = 0.75');
+assert.equal(colShort.isSlender, false, 'Short braced column check');
+approx(colShort.eminMm, 20, 1e-4, 'emin = min(0.05*400, 20) = 20mm');
+const expectedAsc = 6 * Math.PI * 100;
+const expectedNuz = (0.45 * 35 * (300 * 400 - expectedAsc) + 0.95 * 460 * expectedAsc) / 1000;
+approx(colShort.Nuz_kN, expectedNuz, 1.0, 'Nuz = 0.45fcu*Ac + 0.95fy*Asc');
+assert.equal(colShort.allPassed, true, `Expected short col pass, got: ${JSON.stringify(colShort.violations)}`);
+
+const colSlender = evaluateColumnDesign({ b: 250, h: 300, lo: 4.4, isBraced: false, topEnd: 2, bottomEnd: 1, N_kN: 950, M_kNm: 65, barCount: 6, barDia: 16 });
+approx(colSlender.beta, 1.3, 1e-4, 'Table 3.20 unbraced (2,1) beta = 1.3');
+assert.equal(colSlender.isSlender, true, 'Unbraced tall column must be slender');
+assert.ok(colSlender.M_add_kNm > 0, 'Slender column must generate Madd = N*au');
+assert.equal(colSlender.allPassed, false);
+
+const colCrush = evaluateColumnDesign({ b: 250, h: 250, lo: 3.0, isBraced: true, N_kN: 1850, M_kNm: 40, fcu: 25, barCount: 4, barDia: 16 });
+assert.equal(colCrush.axialOk, false);
+assert.equal(colCrush.failureMode, 'crushing');
+
+const colUnstable = evaluateColumnDesign({ isBraced: false, topEnd: 4, bottomEnd: 3 });
+assert.equal(colUnstable.isUnstable, true, 'Unbraced (4,3) must be unstable');
+
+// 18. Pad Foundations (Section 3.11 & Cl. 3.3.1.4)
+const padOk = evaluatePadFoundationDesign({ L: 2.4, B: 2.4, h: 550, cx: 400, cy: 400, gk: 650, qk: 350, qa: 200, hasBlinding: true, cover: 50, exposure: 'Moderate', fcu: 35, barDiaX: 16, barSpacingX: 150, barDiaY: 16, barSpacingY: 150 });
+assert.equal(padOk.soilOk, true);
+assert.equal(padOk.beamShear.pass, true);
+assert.equal(padOk.punching.pass, true);
+assert.equal(padOk.allPassed, true, `Expected passing pad base, got: ${JSON.stringify(padOk.violations)}`);
+
+const padNoBlind = evaluatePadFoundationDesign({ L: 1.8, B: 1.8, h: 400, gk: 650, qk: 400, qa: 180, hasBlinding: false, cover: 50 });
+assert.equal(padNoBlind.soilOk, false, 'SLS pressure 324 > 180');
+assert.equal(padNoBlind.cover.requiredCover, 75, 'Cl. 3.3.1.4: direct soil requires >= 75mm cover');
+assert.equal(padNoBlind.cover.pass, false);
+
+const padPunchFail = evaluatePadFoundationDesign({ L: 2.8, B: 2.8, h: 275, cx: 300, cy: 300, gk: 950, qk: 550, qa: 220, hasBlinding: true, cover: 50, fcu: 30 });
+assert.equal(padPunchFail.punching.pass, false, 'Thin footing under high load must fail punching shear');
+
+// 19. Truss Bridge DSM solver
+const prattRes = analyzeTrussBridge(makePrattTruss(), { truckWeightKN: 180, truckCenterX: 0 });
+assert.equal(prattRes.stable, true, 'Pratt truss must be stable');
+assert.equal(prattRes.allSafe, true, 'Pratt truss should handle 180 kN truck safely');
+const sumRy = Object.values(prattRes.reactions).reduce((acc, r) => acc + r.Ry, 0);
+approx(sumRy, 180 + 5 * 4.0, 0.5, 'Vertical equilibrium ΣRy == truck + deck dead load');
+
+const weakRes = analyzeTrussBridge(makeWeakTruss(), { truckWeightKN: 240, truckCenterX: 0 });
+assert.equal(weakRes.stable, true);
+assert.equal(weakRes.allSafe, false, 'Weak truss must fail under 240 kN truck');
+assert.ok(weakRes.failedMemberIds.length > 0);
+
+console.log('ALL BS 8110-1:1997 PHASES 1, 2 & 3 + TRUSS DSM TESTS PASSED ✅');

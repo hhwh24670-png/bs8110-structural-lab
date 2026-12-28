@@ -1,7 +1,9 @@
 import {
   renderSolidSlabPlanSvg,
   renderFlatSlabPlanSvg,
-  renderStairProfileSvg
+  renderStairProfileSvg,
+  renderColumnInteractionSvg,
+  renderPadFoundationSvg
 } from './Diagrams.js';
 
 const CONC_GRADES = [25, 30, 35, 40, 45, 50];
@@ -9,28 +11,46 @@ const EXPOSURES = ['Mild', 'Moderate', 'Severe'];
 
 export const MODE_META = {
   beam: {
-    label: 'الكمرات',
+    label: 'كمرات',
     sub: 'الوضع 1: الكمرات الخرسانية (<span dir="ltr">RC Beams</span>)',
     panelTitle: 'مدخلات الكمرة — BS 8110-1:1997',
     camLabels: { '3d': '3D', side: 'جانبي', section: 'مقطع' }
   },
   solid_slab: {
-    label: 'بلاطة مصمتة',
+    label: 'مصمتة',
     sub: 'الوضع 2: البلاطات المصمتة (<span dir="ltr">Solid Slabs — Sec. 3.5</span>)',
     panelTitle: 'مدخلات البلاطة المصمتة — Section 3.5',
     camLabels: { '3d': '3D', side: 'جانبي', section: 'أفقي' }
   },
   flat_slab: {
-    label: 'بلاطة مسطحة',
+    label: 'مسطحة',
     sub: 'الوضع 3: البلاطات المسطحة والقص الثاقب (<span dir="ltr">Sec. 3.7</span>)',
     panelTitle: 'مدخلات البلاطة المسطحة — Section 3.7',
     camLabels: { '3d': '3D', side: 'جانبي', section: 'أفقي' }
   },
   staircase: {
-    label: 'الدرج',
+    label: 'درج',
     sub: 'الوضع 4: الدرج الخرساني (<span dir="ltr">Staircases — Sec. 3.10</span>)',
     panelTitle: 'مدخلات الدرج الخرساني — Section 3.10',
     camLabels: { '3d': '3D', side: 'جانبي', section: 'علوي' }
+  },
+  column: {
+    label: 'أعمدة',
+    sub: 'الوضع 5: الأعمدة الخرسانية (<span dir="ltr">RC Columns — Sec. 3.8</span>)',
+    panelTitle: 'مدخلات العمود الخرساني — Section 3.8',
+    camLabels: { '3d': '3D', side: 'جانبي', section: 'علوي' }
+  },
+  pad_foundation: {
+    label: 'قواعد',
+    sub: 'الوضع 6: القواعد المنفصلة (<span dir="ltr">Pad Bases — Sec. 3.11</span>)',
+    panelTitle: 'مدخلات القاعدة المنفصلة — Section 3.11',
+    camLabels: { '3d': '3D', side: 'جانبي', section: 'أفقي' }
+  },
+  truss_bridge: {
+    label: 'جسر',
+    sub: 'الوضع 7: الجسور المعدنية (<span dir="ltr">Truss + Physics</span>)',
+    panelTitle: 'محرر الجسر المعدني واختبار الشاحنة',
+    camLabels: { '3d': '3D', side: 'واجهة', section: 'علوي' }
   }
 };
 

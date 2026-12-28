@@ -325,3 +325,92 @@ export function renderStairProfileSvg(result) {
   </svg>`;
 }
 
+/**
+ * RC Column P-M Interaction Diagram SVG (BS 8110-1:1997 Section 3.8, 0.95fy).
+ * Plots axial capacity N (kN) vs Moment M (kN·m), Nuz cap, and design point (M_initial -> M_total).
+ */
+export function renderColumnInteractionSvg(result) {
+  const W = 460;
+  const H = 225;
+  const padL = 56;
+  const padR = 26;
+  const padT = 22;
+  const padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const pts = result.interactionPts || [];
+  const maxM = Math.max(40, result.M_total_kNm * 1.15, ...pts.map((p) => p.M));
+  const maxN = Math.max(200, result.input.N_kN * 1.15, result.Nuz_kN * 1.08);
+  const minN = Math.min(0, ...pts.map((p) => p.N));
+
+  const xS = (m) => padL + (m / maxM) * plotW;
+  const yS = (n) => padT + plotH - ((n - minN) / (maxN - minN)) * plotH;
+
+  const poly = pts.map((p) => `${xS(p.M).toFixed(1)},${yS(p.N).toFixed(1)}`).join(' ');
+  const fillPath = `M ${xS(0).toFixed(1)},${yS(pts[0]?.N ?? 0).toFixed(1)} ` +
+    pts.map((p) => `L ${xS(p.M).toFixed(1)},${yS(p.N).toFixed(1)}`).join(' ') + ' Z';
+
+  const ptSafe = result.axialOk && result.momentOk;
+  const pInitX = xS(result.input.M_kNm);
+  const pTotX = xS(result.M_total_kNm);
+  const pY = yS(result.input.N_kN);
+
+  return `
+  <svg viewBox="0 0 ${W} ${H}" class="diagram-svg" dir="ltr" role="img" aria-label="Column P-M Interaction Diagram">
+    <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" rx="6" fill="rgba(15,23,42,0.58)" stroke="rgba(148,163,184,0.2)"/>
+    <line x1="${padL}" y1="${yS(0).toFixed(1)}" x2="${padL + plotW}" y2="${yS(0).toFixed(1)}" stroke="#64748b" stroke-width="1"/>
+    <line x1="${padL}" y1="${yS(result.Nuz_kN).toFixed(1)}" x2="${padL + plotW}" y2="${yS(result.Nuz_kN).toFixed(1)}" stroke="#f59e0b" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="${padL + plotW - 6}" y="${(yS(result.Nuz_kN) - 4).toFixed(1)}" fill="#fcd34d" font-size="9.5" text-anchor="end">Nuz = ${result.Nuz_kN.toFixed(0)} kN</text>
+    <path d="${fillPath}" fill="rgba(56,189,248,0.18)"/>
+    <polyline points="${poly}" fill="none" stroke="#38bdf8" stroke-width="2.4"/>
+    ${result.M_add_kNm > 1 ? `<line x1="${pInitX.toFixed(1)}" y1="${pY.toFixed(1)}" x2="${pTotX.toFixed(1)}" y2="${pY.toFixed(1)}" stroke="#e879f9" stroke-width="2" stroke-dasharray="3 2"/><circle cx="${pInitX.toFixed(1)}" cy="${pY.toFixed(1)}" r="3.5" fill="#e879f9"/>` : ''}
+    <circle cx="${pTotX.toFixed(1)}" cy="${pY.toFixed(1)}" r="5.5" fill="${ptSafe ? '#10b981' : '#ef4444'}" stroke="#ffffff" stroke-width="1.4"/>
+    <text x="${Math.min(padL + plotW - 4, pTotX + 8).toFixed(1)}" y="${Math.max(padT + 14, pY - 8).toFixed(1)}" fill="${ptSafe ? '#6ee7b7' : '#fca5a5'}" font-size="9.5" font-weight="700" text-anchor="${pTotX > padL + plotW * 0.72 ? 'end' : 'start'}">(${result.M_total_kNm.toFixed(0)}, ${result.input.N_kN.toFixed(0)})</text>
+    <text x="${padL - 6}" y="${(padT + 10).toFixed(1)}" fill="#cbd5e1" font-size="9.5" text-anchor="end">${maxN.toFixed(0)}</text>
+    <text x="${padL - 6}" y="${(yS(0) + 4).toFixed(1)}" fill="#cbd5e1" font-size="9.5" text-anchor="end">0</text>
+    <text x="${padL}" y="${H - 8}" fill="#94a3b8" font-size="9.5" text-anchor="middle">0</text>
+    <text x="${padL + plotW / 2}" y="${H - 8}" fill="#cbd5e1" font-size="10" font-weight="700" text-anchor="middle">Moment M (kN·m) | 0.95fy</text>
+    <text x="${padL + plotW}" y="${H - 8}" fill="#94a3b8" font-size="9.5" text-anchor="end">${maxM.toFixed(0)}</text>
+    <text x="14" y="${padT + plotH / 2}" fill="#cbd5e1" font-size="10" font-weight="700" text-anchor="middle" transform="rotate(-90 14 ${padT + plotH / 2})">Axial N (kN)</text>
+  </svg>`;
+}
+
+/**
+ * Isolated Pad Foundation Cross-Section SVG (Section 3.11 & Cl. 3.3.1.4).
+ */
+export function renderPadFoundationSvg(result) {
+  const W = 460;
+  const H = 220;
+  const inp = result.input;
+  const padPxW = Math.min(300, inp.L * 92);
+  const padPxH = Math.max(42, Math.min(72, (inp.h / 1000) * 105));
+  const x0 = (W - padPxW) / 2;
+  const yBase = 158;
+  const yTop = yBase - padPxH;
+  const colW = Math.max(26, (inp.cx / 1000 / inp.L) * padPxW);
+  const colX = (W - colW) / 2;
+  const dPx = (result.d.dx / inp.h) * padPxH;
+  const blindH = inp.hasBlinding ? 11 : 0;
+
+  return `
+  <svg viewBox="0 0 ${W} ${H}" class="diagram-svg" dir="ltr" role="img" aria-label="Pad Foundation Section">
+    <!-- Soil -->
+    <rect x="${(x0 - 26).toFixed(1)}" y="${(yBase + blindH).toFixed(1)}" width="${(padPxW + 52).toFixed(1)}" height="28" fill="rgba(120,82,52,0.55)" stroke="#78716c"/>
+    ${inp.hasBlinding ? `<rect x="${(x0 - 10).toFixed(1)}" y="${yBase.toFixed(1)}" width="${(padPxW + 20).toFixed(1)}" height="${blindH}" fill="rgba(148,163,184,0.45)" stroke="#cbd5e1"/>` : ''}
+    <!-- Pad concrete -->
+    <rect x="${x0.toFixed(1)}" y="${yTop.toFixed(1)}" width="${padPxW.toFixed(1)}" height="${padPxH.toFixed(1)}" fill="rgba(148,163,184,0.22)" stroke="#cbd5e1" stroke-width="1.6"/>
+    <!-- Column neck -->
+    <rect x="${colX.toFixed(1)}" y="${(yTop - 52).toFixed(1)}" width="${colW.toFixed(1)}" height="52" fill="rgba(148,163,184,0.28)" stroke="#cbd5e1" stroke-width="1.6"/>
+    <!-- Hooked bottom mat -->
+    <polyline points="${(x0 + 10).toFixed(1)},${(yTop + 10).toFixed(1)} ${(x0 + 10).toFixed(1)},${(yBase - 8).toFixed(1)} ${(x0 + padPxW - 10).toFixed(1)},${(yBase - 8).toFixed(1)} ${(x0 + padPxW - 10).toFixed(1)},${(yTop + 10).toFixed(1)}" fill="none" stroke="#f59e0b" stroke-width="2.4"/>
+    <!-- 1.0d beam shear line -->
+    ${colX - dPx > x0 + 6 ? `<line x1="${(colX - dPx).toFixed(1)}" y1="${(yTop - 8).toFixed(1)}" x2="${(colX - dPx).toFixed(1)}" y2="${(yBase + 4).toFixed(1)}" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="4 3"/><text x="${(colX - dPx).toFixed(1)}" y="${(yTop - 12).toFixed(1)}" fill="#fde68a" font-size="9" text-anchor="middle">1.0d</text>` : ''}
+    <!-- 1.5d punching plane -->
+    ${colX + colW + 1.5 * dPx < x0 + padPxW - 4 ? `<line x1="${(colX + colW + 1.5 * dPx).toFixed(1)}" y1="${(yTop - 8).toFixed(1)}" x2="${(colX + colW + 1.5 * dPx).toFixed(1)}" y2="${(yBase + 4).toFixed(1)}" stroke="${result.punching.pass ? '#34d399' : '#f87171'}" stroke-width="1.6" stroke-dasharray="4 3"/><text x="${(colX + colW + 1.5 * dPx).toFixed(1)}" y="${(yTop - 12).toFixed(1)}" fill="${result.punching.pass ? '#6ee7b7' : '#fca5a5'}" font-size="9" text-anchor="middle">1.5d</text>` : ''}
+    <text x="${W / 2}" y="${(yTop - 58).toFixed(1)}" fill="#e2e8f0" font-size="10.5" font-weight="700" text-anchor="middle">N_uls = ${result.loads.N_uls.toFixed(0)} kN  |  p_sls = ${result.loads.p_sls.toFixed(0)} / qa = ${inp.qa} kN/m²</text>
+    <text x="${(x0 - 12).toFixed(1)}" y="${(yTop + padPxH / 2 + 4).toFixed(1)}" fill="#cbd5e1" font-size="10" text-anchor="end">h=${inp.h}</text>
+    <text x="${W / 2}" y="${H - 12}" fill="${result.cover.pass ? '#94a3b8' : '#fcd34d'}" font-size="9.5" font-weight="700" text-anchor="middle">L=${inp.L.toFixed(1)}×B=${inp.B.toFixed(1)} m  |  Cover=${inp.cover}mm (${inp.hasBlinding ? 'Blinding ≥40mm' : 'Direct Soil ≥75mm'})</text>
+  </svg>`;
+}
+
